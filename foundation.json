@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "status": "research_only_no_activation",
+  "identity": {
+    "name": "Numoneta",
+    "ticker": "NUMT",
+    "software": "Numoneta Core",
+    "smallest_denomination": "Princep",
+    "colour": "antique bronze",
+    "legacy_ticker": "ABTC",
+    "clearance": "pending"
+  },
+  "historical": {
+    "genesis_hash": "00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538",
+    "authenticated_snapshot_height": 175168,
+    "authenticated_snapshot_hash": "000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025",
+    "historical_block_file_sha256": "77b005775f3d87429571a52b491aeadd0787b3350b3b96249fb1a169964cbf03",
+    "proof_of_work": "SHA256d",
+    "max_money_coins": 200000000,
+    "block_1_allocation_coins": 145000000,
+    "ordinary_subsidy_base_units": 100,
+    "ordinary_subsidy_max_interval_quotient": 63,
+    "subsidy_interval_blocks": 800000,
+    "coinbase_maturity_blocks": 20,
+    "target_spacing_seconds": 60,
+    "target_timespan_seconds": 600,
+    "p2p_port": 23247,
+    "message_magic_hex": "0d1c8152",
+    "upstream_candidate": "e278f86c536921032e8288625dc5f3af610f2ec8"
+  },
+  "proposal": {
+    "candidate_max_supply_coins": 500000000,
+    "comparison_max_supply_coins": 200000000,
+    "additional_premine_coins": 0,
+    "proof_of_work_candidate": "RandomX",
+    "activation_height": null,
+    "reward_schedule": null,
+    "verified_issued_supply_base_units": null,
+    "production_activation_authorised": false
+  },
+  "sources": [
+    "https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/CHAIN_IDENTITY.md",
+    "https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/EVIDENCE_REGISTER.md",
+    "https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/HISTORICAL_CHAIN_RECOVERY.md",
+    "https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/issues/5"
+  ],
+  "provenance": {
+    "repository": "Xnuva-Blockchain-Project/AMLToken-Revival",
+    "branch": "modernisation/numoneta-transition-release-1",
+    "historical_evidence_commit": "0156ba0e239a516471298b5cf8bb1eb055919f12",
+    "original_manifest_blob": "cba159e15e5c453c51eb23300a7e7ab15d038986"
+  }
+}
