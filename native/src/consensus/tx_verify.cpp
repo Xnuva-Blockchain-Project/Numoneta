@@ -182,10 +182,11 @@ bool Consensus::CheckTxInputs(const CTransaction& tx, TxValidationState& state, 
         }
 
         // Check for negative or overflow input values
-        nValueIn += coin.out.nValue;
-        if (!MoneyRange(coin.out.nValue) || !MoneyRange(nValueIn)) {
+        const auto sum = xnuva::amount::CheckedAdd(nValueIn, coin.out.nValue, MAX_MONEY);
+        if (!sum) {
             return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputvalues-outofrange");
         }
+        nValueIn = *sum;
     }
 
     // `tx.GetValueOut()` won't throw in validation paths because output-range checks run first
