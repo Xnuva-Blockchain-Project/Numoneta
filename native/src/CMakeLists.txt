@@ -22,7 +22,7 @@ add_subdirectory(univalue)
 
 # Xnuva: exact pinned RandomX v2.0.1 git-archive export.
 add_subdirectory(randomx EXCLUDE_FROM_ALL)
-if(DUPREZO_NATIVE_CPU_MINING OR DUPREZO_TEST_SHARED_RANDOMX)
+if(NUMONETA_COMPILE_ONLY OR DUPREZO_NATIVE_CPU_MINING OR DUPREZO_TEST_SHARED_RANDOMX)
   # The central engine must reuse the existing verified vendor target.
   function(duprezo_add_shared_randomx)
     set(BUILD_TESTING OFF)
@@ -85,6 +85,7 @@ target_link_libraries(xnuva_randomx
   PRIVATE
     core_interface
     randomx
+    xnuva::randomx_foundation
 )
 if(ENABLE_IPC)
   add_subdirectory(ipc)
@@ -497,7 +498,7 @@ if(NUMONETA_COMPILE_ONLY)
     versionbits.cpp
   )
   target_link_libraries(numoneta_historical_contract PRIVATE
-    core_interface bitcoin_common bitcoin_consensus bitcoin_util Boost::headers
+    core_interface xnuva_randomx bitcoin_common bitcoin_consensus bitcoin_util Boost::headers
   )
 endif()
 
