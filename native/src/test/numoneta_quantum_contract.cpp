@@ -63,10 +63,10 @@ int main()
     const auto witness=profundus::wallet::sign_candidate(chain,pair->public_pair.commitment,
         bound,secret.bytes,pair->encrypted);
     BOOST_REQUIRE(witness.has_value());
-    BOOST_REQUIRE(wallet::recover_public(chain,pair->public_pair.commitment,secret.bytes,pair->encrypted).has_value());
+    BOOST_REQUIRE(profundus::wallet::recover_public(chain,pair->public_pair.commitment,secret.bytes,pair->encrypted).has_value());
     auto damaged=pair->encrypted;
     damaged.back()^=1;
-    BOOST_REQUIRE(!wallet::recover_public(chain,pair->public_pair.commitment,secret.bytes,damaged));
+    BOOST_REQUIRE(!profundus::wallet::recover_public(chain,pair->public_pair.commitment,secret.bytes,damaged));
     const auto parsed=tx::parse_witness(*witness);
     BOOST_REQUIRE(parsed.has_value());
     for(const auto item:{parsed->classical_key,parsed->pq_key,parsed->classical_signature,parsed->pq_signature})
