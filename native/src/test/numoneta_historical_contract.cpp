@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Pure in-memory native historical contracts. No node, wallet, disk or network.
+#include <chain.h>
+#include <consensus/amount.h>
+#include <consensus/consensus.h>
+#include <deploymentstatus.h>
+#include <kernel/chainparams.h>
+#include <pow.h>
+#include <primitives/block.h>
+#include <versionbits.h>
+
+#include <deque>
+#include <iostream>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+void Require(bool result, const char* message)
+{
+    if (!result) throw std::runtime_error(message);
+}
+
+void Append(std::deque<CBlockIndex>& blocks, uint32_t time, int32_t version, uint32_t bits)
+{
+    CBlockIndex* previous = blocks.empty() ? nullptr : &blocks.back();
+    const int height = static_cast<int>(blocks.size());
+    auto& index = blocks.emplace_back();
+    index.pprev = previous;
+    index.nHeight = height;
+    index.nTime = time;
+    index.nVersion = version;
+    index.nBits = bits;
+    index.BuildSkip();
+}
+
+void TestLegacyActivation(const Consensus::Params& params)
+{
+    constexpr uint32_t PERIOD = 2016;
+    constexpr uint32_t START = 1505736000;
+    constexpr uint32_t TIMEOUT = 1510704000;
+    constexpr int32_t SIGNAL = 0x20000002;
+    constexpr int32_t NO_SIGNAL = 0x20000000;
+
+    // Original CSV window already expired when the first period ends.
+    std::deque<CBlockIndex> good;
+    VersionBitsCache good_cache;
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(good, START, NO_SIGNAL, 0x1d00ffff);
+    Require(!DeploymentActiveAfter(&good.back(), params, Consensus::DEPLOYMENT_CSV, good_cache), "CSV incorrectly active");
+    Require(!DeploymentActiveAfter(&good.back(), params, Consensus::DEPLOYMENT_SEGWIT, good_cache), "SegWit activated too early");
+    // Exactly 1916 signals before timeout; lock-in, then one full period.
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(good, START + 60, i < 1916 ? SIGNAL : NO_SIGNAL, 0x1d00ffff);
+    Require(!DeploymentActiveAfter(&good.back(), params, Consensus::DEPLOYMENT_SEGWIT, good_cache), "SegWit skipped lock-in");
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(good, TIMEOUT + 1, NO_SIGNAL, 0x1d00ffff);
+    Require(DeploymentActiveAfter(&good.back(), params, Consensus::DEPLOYMENT_SEGWIT, good_cache), "SegWit failed to activate after lock-in");
+    Require(!DeploymentActiveAfter(&good.back(), params, Consensus::DEPLOYMENT_CSV, good_cache), "expired CSV became active");
+
+    // Same threshold at timeout must fail under historical BIP9.
+    std::deque<CBlockIndex> late;
+    VersionBitsCache late_cache;
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(late, START, NO_SIGNAL, 0x1d00ffff);
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(late, TIMEOUT, SIGNAL, 0x1d00ffff);
+    for (uint32_t i = 0; i < PERIOD; ++i) Append(late, TIMEOUT + 1, SIGNAL, 0x1d00ffff);
+    Require(!DeploymentActiveAfter(&late.back(), params, Consensus::DEPLOYMENT_SEGWIT, late_cache), "late signalling overrode historical timeout");
+    auto modern = params;
+    modern.vDeployments[Consensus::DEPLOYMENT_NUMT_LEGACY_SEGWIT].legacy_timeout_first = false;
+    VersionBitsCache modern_cache;
+    Require(modern_cache.IsActiveAfter(&late.back(), modern, Consensus::DEPLOYMENT_NUMT_LEGACY_SEGWIT), "modern control did not distinguish timeout ordering");
+}
+
+void TestDifficulty(const Consensus::Params& params)
+{
+    std::deque<CBlockIndex> chain;
+    constexpr uint32_t BITS = 0x1c0ffff0;
+    CBlockHeader candidate{};
+    for (uint32_t i = 0; i < 10; ++i) Append(chain, 1000 + (600*i)/9, 1, BITS);
+    Require(GetNextWorkRequired(&chain[8], &candidate, params) == BITS, "non-boundary retarget");
+    Require(GetNextWorkRequired(&chain.back(), &candidate, params) == BITS, "600 second retarget");
+    chain.back().nTime = 1150;
+    Require(GetNextWorkRequired(&chain.back(), &candidate, params) == 0x1c03fffc, "quarter target");
+    chain.back().nTime = 3400;
+    Require(GetNextWorkRequired(&chain.back(), &candidate, params) == 0x1c3fffc0, "fourfold target");
+    Require(!PermittedDifficultyTransition(params, 9, BITS, 0x1c03fffc), "non-boundary transition allowed");
+    Require(PermittedDifficultyTransition(params, 10, BITS, 0x1c03fffc), "valid quarter target rejected");
+    Require(!PermittedDifficultyTransition(params, 10, BITS, 0x1c03fffb), "excessive difficulty allowed");
+    Require(!PermittedDifficultyTransition(params, 175169, BITS, BITS), "revival header permitted");
+}
+}
+
+int main()
+{
+    try {
+        const auto chain = CChainParams::Main();
+        const auto& params = chain->GetConsensus();
+        const auto& genesis = chain->GenesisBlock();
+        Require(params.numoneta_historical, "wrong consensus mode");
+        Require(genesis.GetHash().GetHex() == "00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538", "genesis identity");
+        Require(genesis.hashMerkleRoot.GetHex() == "86f66413faa11cb678541c8b635a42845cefe9951ed528fb20e0306be22500d2", "genesis merkle");
+        Require(CheckProofOfWorkImpl(genesis.GetHash(), genesis.nBits, params), "genesis proof");
+        Require(genesis.vtx.size() == 1 && genesis.vtx[0]->vout[0].nValue == 100, "genesis reward");
+        Require(chain->GetDefaultPort() == 23247 && chain->DNSSeeds().empty() && chain->FixedSeeds().empty(), "historical discovery");
+        Require(chain->Base58Prefix(CChainParams::PUBKEY_ADDRESS) == std::vector<unsigned char>{65}, "public prefix");
+        Require(chain->Base58Prefix(CChainParams::SCRIPT_ADDRESS) == std::vector<unsigned char>{5}, "script prefix");
+        Require(chain->Base58Prefix(CChainParams::SECRET_KEY) == std::vector<unsigned char>{193}, "key prefix");
+        Require(params.nMinimumChainWork.IsNull() && params.defaultAssumeValid.IsNull(), "donor trust anchor");
+        Require(params.DifficultyAdjustmentInterval() == 10, "historical interval");
+        Require(MAX_MONEY == 200000000LL * COIN && MoneyRange(MAX_MONEY) && !MoneyRange(MAX_MONEY+1), "historical amount range");
+        Require(COINBASE_MATURITY == 20, "historical maturity");
+        TestDifficulty(params);
+        TestLegacyActivation(params);
+        std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
+        return 0;
+    } catch (const std::exception& e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}
