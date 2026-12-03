@@ -180,6 +180,8 @@ bool HeadersSyncState::ValidateAndProcessSingleHeader(const CBlockHeader& curren
     if (m_download_state != State::PRESYNC) return false;
 
     int next_height = m_current_height + 1;
+    if (m_consensus_params.numoneta_historical && next_height == 175168 &&
+        current.GetHash() != uint256{"000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025"}) return false;
 
     // Verify that the difficulty isn't growing too fast; an adversary with
     // limited hashing capability has a greater chance of producing a high
@@ -218,6 +220,8 @@ bool HeadersSyncState::ValidateAndStoreRedownloadedHeader(const CBlockHeader& he
     if (m_download_state != State::REDOWNLOAD) return false;
 
     int64_t next_height = m_redownload_buffer_last_height + 1;
+    if (m_consensus_params.numoneta_historical && next_height == 175168 &&
+        header.GetHash() != uint256{"000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025"}) return false;
 
     // Ensure that we're working on a header that connects to the chain we're
     // downloading.
