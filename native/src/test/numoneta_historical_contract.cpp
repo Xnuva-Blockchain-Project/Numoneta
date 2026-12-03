@@ -6,6 +6,7 @@
 #include <deploymentstatus.h>
 #include <kernel/chainparams.h>
 #include <pow.h>
+#include <numoneta/pow_policy.h>
 #include <primitives/block.h>
 #include <versionbits.h>
 #include <util/translation.h>
@@ -109,6 +110,13 @@ int main()
         Require(params.DifficultyAdjustmentInterval() == 10, "historical interval");
         Require(MAX_MONEY == 200000000LL * COIN && MoneyRange(MAX_MONEY) && !MoneyRange(MAX_MONEY+1), "historical amount range");
         Require(COINBASE_MATURITY == 20, "historical maturity");
+        using xnuva::consensus_pow::PoWAlgorithm;
+        Require(numoneta::RANDOMX_ACTIVATION_HEIGHT == 175169, "fixed revival height");
+        Require(numoneta::PlannedPoW(0) == PoWAlgorithm::SHA256d, "historical genesis algorithm");
+        Require(numoneta::PlannedPoW(175168) == PoWAlgorithm::SHA256d, "historical tip algorithm");
+        Require(numoneta::PlannedPoW(175169) == PoWAlgorithm::RandomX, "planned revival algorithm");
+        Require(!numoneta::HistoricalPoWAllowed(175169), "historical runtime must stay locked");
+        Require(!numoneta::HistoricalPoWAllowed(-1), "negative height allowed");
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
