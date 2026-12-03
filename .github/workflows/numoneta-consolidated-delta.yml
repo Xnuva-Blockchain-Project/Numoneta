@@ -1,0 +1,46 @@
+name: Numoneta consolidated native delta
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-consolidated-delta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify reused inventory
+        run: |
+          python3 - <<'PY'
+          import json,re
+          p=json.load(open("native/ProfundusModulePins.json"))
+          assert len(p["modules"]) == 19
+          assert len({m["id"] for m in p["modules"]}) == 19
+          assert all(re.fullmatch("[0-9a-f]{40}",m["revision"]) for m in p["modules"])
+          assert p["native_integration"]["ANCESTRY"] == "existing native header consumer"
+          PY
+          test "$(git hash-object profundus/historical/include/numoneta/historical.hpp)" = a430a1dca476dc27937bcf262292dc22d2ea5b69
+          test "$(git hash-object profundus/include/numoneta/policy.hpp)" = 1a3a0c4b62ec4735748c9578a72b1cf426777386
+          test "$(git hash-object profundus/network_reference/audit_blockfile.py)" = 92cdfa2021b519505bd9967696d43910fc979543
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Single configure and targeted native delta
+        run: |
+          cmake -S native -B /tmp/numt-delta -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          ninja -C /tmp/numt-delta -j2 \
+            numoneta_historical_contract \
+            src/CMakeFiles/bitcoin_node.dir/validation.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/headerssync.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/consensus/tx_verify.cpp.o
+      - name: Execute existing native contract
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-delta/bin/numoneta_historical_contract
+          echo 'PASS: consolidated delta; existing contract reused'
