@@ -96,6 +96,10 @@ struct Params {
     uint32_t numoneta_forward_initial_bits{0};
     uint32_t numoneta_forward_spacing{0};
     uint32_t numoneta_forward_half_life{0};
+    // Unset until an explicit reward schedule and recipient are approved.
+    int64_t numoneta_initial_subsidy{0};
+    uint32_t numoneta_subsidy_interval{0};
+    std::vector<uint8_t> numoneta_development_script;
     int nSubsidyHalvingInterval;
     /**
      * Hashes of blocks that
