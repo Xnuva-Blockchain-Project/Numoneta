@@ -57,6 +57,9 @@
 #include <node/mempool_persist.h>
 #include <node/mempool_persist_args.h>
 #include <node/miner.h>
+#if defined(NUMONETA_REPLAY_LINK_ONLY)
+#include <numoneta/replay_evidence.h>
+#endif
 #include <node/peerman_args.h>
 #include <policy/feerate.h>
 #include <policy/fees/block_policy_estimator.h>
@@ -2030,6 +2033,10 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         ScheduleBatchPriority();
         // Import blocks and ActivateBestChain()
         ImportBlocks(chainman, vImportFiles);
+#if defined(NUMONETA_REPLAY_LINK_ONLY)
+        // Only reachable after a future separately reviewed runtime unlock.
+        if (!numoneta::ReportHistoricalReplay(chainman)) node.exit_status = EXIT_FAILURE;
+#endif
         WITH_LOCK(::cs_main, chainman.UpdateIBDStatus());
         if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {
             LogInfo("Stopping after block import");
