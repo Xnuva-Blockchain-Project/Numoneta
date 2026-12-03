@@ -60,6 +60,20 @@ public:
         }
     }
 
+    [[nodiscard]] uint256 Hash(std::span<const std::byte> input) const
+    {
+        try {
+            const auto digest = m_engine->Hash(input);
+            uint256 result;
+            std::copy(digest.begin(), digest.end(), result.begin());
+            return result;
+        } catch (const randomx_foundation::ResourceError& e) {
+            throw RandomXResourceError(e.what());
+        } catch (const std::bad_alloc&) {
+            throw RandomXResourceError("Shared RandomX hashing allocation failed");
+        }
+    }
+
     [[nodiscard]] randomx_foundation::LightMode ActiveMode() const noexcept
     {
         return m_engine->ActiveMode();
