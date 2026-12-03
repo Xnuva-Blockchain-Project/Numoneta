@@ -2,6 +2,15 @@ name: Numoneta Profundus foundation
 on:
   push:
     branches: [development/numoneta-profundus]
+    paths:
+      - 'profundus/include/**'
+      - 'profundus/tests/**'
+      - 'profundus/CMakeLists.txt'
+      - 'profundus/qualify_modules.py'
+      - 'ProfundusModulePins.json'
+      - 'test_supply_model.py'
+      - 'supply_model.py'
+      - '.github/workflows/numoneta-profundus-foundation.yml'
   workflow_dispatch:
 permissions:
   contents: read
