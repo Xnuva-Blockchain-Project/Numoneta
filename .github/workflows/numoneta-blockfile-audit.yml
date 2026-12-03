@@ -1,0 +1,18 @@
+name: Numoneta block-file audit
+on:
+  push:
+    branches: [development/numoneta-profundus]
+    paths:
+      - 'profundus/network_reference/audit_blockfile.py'
+      - 'profundus/network_reference/test_blockfile.py'
+      - 'profundus/network_reference/legacy.py'
+      - '.github/workflows/numoneta-blockfile-audit.yml'
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B -m unittest discover -s profundus/network_reference -p test_blockfile.py -v
