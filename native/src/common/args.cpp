@@ -34,7 +34,7 @@
 #include <utility>
 #include <variant>
 
-const char * const BITCOIN_CONF_FILENAME = "xnuva.conf";
+const char * const BITCOIN_CONF_FILENAME = "numoneta.conf";
 const char * const BITCOIN_SETTINGS_FILENAME = "settings.json";
 
 ArgsManager gArgs;
@@ -757,18 +757,18 @@ bool HasTestOption(const ArgsManager& args, const std::string& test_option)
 fs::path GetDefaultDataDir()
 {
     // Windows:
-    //   old: C:\Users\Username\AppData\Roaming\Xnuva
-    //   new: C:\Users\Username\AppData\Local\Xnuva
-    // macOS: ~/Library/Application Support/Xnuva
-    // Unix-like: ~/.xnuva
+    //   old: C:\Users\Username\AppData\Roaming\Numoneta
+    //   new: C:\Users\Username\AppData\Local\Numoneta
+    // macOS: ~/Library/Application Support/Numoneta
+    // Unix-like: ~/.numoneta
 #ifdef WIN32
     // Windows
     // Check for existence of datadir in old location and keep it there
-    fs::path legacy_path = GetSpecialFolderPath(CSIDL_APPDATA) / "Xnuva";
+    fs::path legacy_path = GetSpecialFolderPath(CSIDL_APPDATA) / "Numoneta";
     if (fs::exists(legacy_path)) return legacy_path;
 
     // Otherwise, fresh installs can start in the new, "proper" location
-    return GetSpecialFolderPath(CSIDL_LOCAL_APPDATA) / "Xnuva";
+    return GetSpecialFolderPath(CSIDL_LOCAL_APPDATA) / "Numoneta";
 #else
     fs::path pathRet;
     char* pszHome = getenv("HOME");
@@ -778,10 +778,10 @@ fs::path GetDefaultDataDir()
         pathRet = fs::path(pszHome);
 #ifdef __APPLE__
     // macOS
-    return pathRet / "Library/Application Support/Xnuva";
+    return pathRet / "Library/Application Support/Numoneta";
 #else
     // Unix-like
-    return pathRet / ".xnuva";
+    return pathRet / ".numoneta";
 #endif
 #endif
 }
