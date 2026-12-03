@@ -211,7 +211,8 @@
       "branch": "development/configurable-legacy-pow",
       "revision": "bff377842c9765b12dd15da9230001726f92c9de",
       "status": "central qualification submitted; not adopted or activated",
-      "compatibility": "Explicit historical algorithm, original Scrypt API preserved; seed schedule unchanged; no activation height approved."
+      "compatibility": "Explicit historical algorithm, original Scrypt API preserved; seed schedule unchanged; fixed Numoneta RandomX activation height 175169, production activation remains locked.",
+      "numoneta_activation_height": 175169
     }
   }
 }
