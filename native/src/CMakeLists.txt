@@ -500,3 +500,12 @@ if(NUMONETA_COMPILE_ONLY)
     core_interface bitcoin_common bitcoin_consensus bitcoin_util Boost::headers
   )
 endif()
+
+# NUMT-P05J: link qualification only; no installation, normal node targets off.
+if(NUMONETA_COMPILE_ONLY AND NUMONETA_REPLAY_LINK_ONLY)
+  target_sources(bitcoin_node PRIVATE numoneta/replay_evidence.cpp)
+  target_compile_definitions(bitcoin_node PRIVATE NUMONETA_REPLAY_LINK_ONLY=1)
+  add_executable(numoneta_replay_candidate EXCLUDE_FROM_ALL bitcoind.cpp init/bitcoind.cpp)
+  target_compile_definitions(numoneta_replay_candidate PRIVATE NUMONETA_REPLAY_LINK_ONLY=1)
+  target_link_libraries(numoneta_replay_candidate PRIVATE core_interface bitcoin_node)
+endif()
