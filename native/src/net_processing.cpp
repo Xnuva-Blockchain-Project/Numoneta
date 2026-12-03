@@ -65,6 +65,7 @@
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 #include <xnuva/randomx_seed_tracker.h>
+#include <numoneta/pow_policy.h>
 
 #include <algorithm>
 #include <array>
@@ -2696,7 +2697,7 @@ XnuvaHeaderSequencePoWResult ValidateXnuvaHeaderSequencePoW(
     // Historical header presync must not depend on RandomX seed resolution.
     // Continuity, exact difficulty and the adopted boundary are checked by
     // the existing presync/contextual header-validation paths.
-    if (consensus_params.numoneta_historical) {
+    if (consensus_params.numoneta_historical && !consensus_params.numoneta_forward) {
         for (const auto& header : headers) {
             if (!CheckProofOfWorkImpl(header.GetHash(), header.nBits, consensus_params)) {
                 return XnuvaHeaderSequencePoWResult::INVALID;
@@ -2711,12 +2712,20 @@ XnuvaHeaderSequencePoWResult ValidateXnuvaHeaderSequencePoW(
             return XnuvaHeaderSequencePoWResult::LOCAL_ERROR;
         }
 
+        if (consensus_params.numoneta_historical && tracker.Height() < numoneta::historical::TIP_HEIGHT) {
+            if (!CheckProofOfWorkImpl(header.GetHash(), header.nBits, consensus_params))
+                return XnuvaHeaderSequencePoWResult::INVALID;
+            if (!tracker.Advance(header)) return XnuvaHeaderSequencePoWResult::LOCAL_ERROR;
+            continue;
+        }
+        auto proof_params = consensus_params;
+        if (consensus_params.numoneta_historical) proof_params.powLimit = consensus_params.numoneta_forward_pow_limit;
         try {
             const auto result{
                 xnuva::ValidateRandomXProofOfWork(
                     header,
                     *seed,
-                    consensus_params,
+                    proof_params,
                     contexts)
             };
 
