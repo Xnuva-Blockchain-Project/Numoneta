@@ -16,7 +16,9 @@ Historical recovery documents identify a block-1 subsidy of 145000000 coins and 
 
 Result: PASS for snapshot identity and UTXO reconciliation against the recovered subsidy rules. This is not an independent transaction-by-transaction issuance audit or proof of circulating supply; verify subsidy and all other issuance paths, genesis treatment, fee accounting and native consensus replay before activation.
 
-## Provisional Profundus allocation
+## Provisional Profundus allocation (superseded)
+
+**Policy update:** the original figures below are retained as audit history. The later approved engineering direction is 555,000,000 NUMT lifetime cap, 255,000,000 conditional unissued restitution reserve and unchanged 300,000,000 ordinary ceiling. See [Selective staking and supply policy](SELECTIVE_STAKING.md). Neither proposal is active native consensus. Historical audit observations and ordinary headroom are unchanged.
 - Absolute lifetime cap: 500000000 NUMT.
 - Indefinitely unissued conditional restitution allowance: 200000000 NUMT (HRR-A authenticated post-boundary history; HRR-B proven AMLToken-to-AML Bitcoin migration entitlement).
 - Ordinary issuance ceiling: 300000000 NUMT.
