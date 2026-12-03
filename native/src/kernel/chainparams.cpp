@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <span>
 #include <utility>
@@ -80,17 +81,20 @@ public:
         m_chain_type = ChainType::MAIN;
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
-        consensus.nSubsidyHalvingInterval = 1'000'000;
-        consensus.BIP34Height = 1;
+        consensus.numoneta_historical = true;
+        consensus.nSubsidyHalvingInterval = 800000;
+        consensus.BIP34Height = 227931;
         consensus.BIP34Hash = uint256{};
-        consensus.BIP65Height = 1;
-        consensus.BIP66Height = 1;
-        consensus.CSVHeight = 1;
-        consensus.SegwitHeight = 0;
+        consensus.BIP65Height = 388381;
+        consensus.BIP66Height = 363725;
+        // Interim sentinels, NOT historical activation claims. Restore exact
+        // legacy BIP9 state machine before removing the native build lock.
+        consensus.CSVHeight = std::numeric_limits<int>::max();
+        consensus.SegwitHeight = std::numeric_limits<int>::max();
         consensus.MinBIP9WarningHeight = 0;
-        consensus.powLimit = uint256{"0007ffff00000000000000000000000000000000000000000000000000000000"};
-        consensus.nPowTargetTimespan = 14 * 24 * 60 * 60; // two weeks
-        consensus.nPowTargetSpacing = 2 * 60;
+        consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+        consensus.nPowTargetTimespan = 600; // historical AMLToken retarget timespan
+        consensus.nPowTargetSpacing = 60;
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
@@ -103,71 +107,60 @@ public:
 
         // Deployment of Taproot (BIPs 340-342)
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].bit = 2;
-        consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].nStartTime = Consensus::BIP9Deployment::ALWAYS_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].min_activation_height = 0;
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].threshold = 1815; // 90%
         consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT].period = 2016;
 
-        // Qualified Xnuva launch-chain identity at buried height 88.
-        consensus.nMinimumChainWork = uint256{"00000000000000000000000000000000000000000000000000000000000b2000"};
-        consensus.defaultAssumeValid = uint256{"5e4a861d0237fccca85b9a1673c5429c436ae8f3bc453864d9dc335e9f1070cd"};
+        // Never inherit donor trust anchors.
+        consensus.nMinimumChainWork = uint256{};
+        consensus.defaultAssumeValid = uint256{};
 
         /**
          * The message start string is designed to be unlikely to occur in normal data.
          * The characters are rarely used upper ASCII, not valid as UTF-8, and produce
          * a large 32-bit integer with any alignment.
          */
-        pchMessageStart[0] = 0xe3;
-        pchMessageStart[1] = 0xfc;
-        pchMessageStart[2] = 0xa7;
-        pchMessageStart[3] = 0x92;
-        nDefaultPort = 29444;
+        pchMessageStart[0] = 0x0d;
+        pchMessageStart[1] = 0x1c;
+        pchMessageStart[2] = 0x81;
+        pchMessageStart[3] = 0x52;
+        nDefaultPort = 23247;
         nPruneAfterHeight = 100000;
         m_assumed_blockchain_size = 0;
         m_assumed_chain_state_size = 0;
 
-        const char* xnuva_genesis_msg =
-            "Xnuva begins: an open chain, fair issuance, no privileged allocation.";
-        const CScript xnuva_genesis_script =
-            CScript() << OP_RETURN;
+        const char* aml_genesis_msg =
+            "The Times 18/Sep/2017 Google Joins India's cashless payments rush";
+        const CScript aml_genesis_script = CScript() << "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"_hex << OP_CHECKSIG;
 
         genesis = CreateGenesisBlock(
-            xnuva_genesis_msg,
-            xnuva_genesis_script,
-            1788717675,
-            9105,
-            0x1f07ffff,
+            aml_genesis_msg,
+            aml_genesis_script,
+            1505736000,
+            676078011,
+            0x1d00ffff,
             1,
-            0 * COIN);
+            100);
 
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256{"0000410149e74469ea857100515f786d4bff7fdaf05863ca1b0948cf8f049f9f"});
-        assert(genesis.hashMerkleRoot == uint256{"fb923316be9e4f5db3467d8c2d159bb3a27fa9ba2c71703c078a0ea7ccb676e8"});
+        assert(consensus.hashGenesisBlock == uint256{"00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538"});
+        assert(genesis.hashMerkleRoot == uint256{"86f66413faa11cb678541c8b635a42845cefe9951ed528fb20e0306be22500d2"});
 
         vFixedSeeds.clear();
         vSeeds.clear();
 
-        // Xnuva Blockchain Project bootstrap nodes.
-        // Primary public seed: Contabo.
-        vSeeds.emplace_back("84.247.164.62");
+        // No donor seeds or historical authorized-peer allowlists.
 
-        // Backup public seed: T620.
-        vSeeds.emplace_back("81.130.208.151");
+        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,65);
+        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,5);
+        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,193);
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x88, 0xB2, 0x1E};
+        base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x88, 0xAD, 0xE4};
 
-        // Note that of those which support the service bits prefix, most only support a subset of
-        // possible options.
-        // This is fine at runtime as we'll fall back to using them as an addrfetch if they don't support the
-        // service bits we want, but we should get them updated to support all service bits wanted by any
-        // release ASAP to avoid it where possible.
-
-        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,75);
-        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,76);
-        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,203);
-        base58Prefixes[EXT_PUBLIC_KEY] = {0x02, 0x77, 0x72, 0x11};
-        base58Prefixes[EXT_SECRET_KEY] = {0x02, 0x77, 0x72, 0x26};
-
-        bech32_hrp = "xnuva";
+        // Reserved engineering candidate only; no historical HRP asserted.
+        bech32_hrp = "numt";
 
 
         fDefaultConsistencyChecks = false;
