@@ -4,6 +4,7 @@ on:
     branches: [development/numoneta-profundus-native-import]
     paths:
       - '.github/workflows/numoneta-native-consensus.yml'
+      - 'native/src/test/numoneta_historical_contract.cpp'
   workflow_dispatch:
 permissions:
   contents: read
