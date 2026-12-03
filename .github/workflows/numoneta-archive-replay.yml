@@ -1,0 +1,63 @@
+name: Numoneta consolidated archive replay gate
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-archive-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  archive-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Single native build, existing replay foundation
+        run: |
+          cmake -S native -B /tmp/numt-archive-build -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_REPLAY_LINK_ONLY=ON \
+            -DNUMONETA_REPLAY_SMOKE=ON -DNUMONETA_REPLAY_ARCHIVE=ON \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_WALLET=OFF \
+            -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          for flag in ENABLE_WALLET BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-archive-build/CMakeCache.txt
+          done
+          cmake --build /tmp/numt-archive-build --target numoneta_replay_candidate -j2
+      - name: Negative archive admission and startup controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=/tmp/numt-archive-build/bin/numoneta_replay_candidate
+          scratch="$(mktemp -d)"
+          printf 'not a historical archive' > "$scratch/corrupt.dat"
+          ln -s "$scratch/corrupt.dat" "$scratch/link.dat"
+          before="$(sha256sum "$scratch/corrupt.dat")"
+          deny() {
+            local expected="$1"; shift
+            if timeout 30 sudo unshare --net -- runuser -u "$(id -un)" -- "$binary" "$@" > /tmp/numt-denial.log 2>&1; then
+              cat /tmp/numt-denial.log; exit 1
+            fi
+            cat /tmp/numt-denial.log
+            grep -F "$expected" /tmp/numt-denial.log
+            ! grep -F 'NUMT_ARCHIVE_VERIFIED=' /tmp/numt-denial.log
+          }
+          deny 'NUMT_SMOKE_DENIED' "-datadir=$scratch"
+          deny 'NUMT_ARCHIVE_DENIED: canonical digest or copy verification failed' --replay-archive "$scratch/corrupt.dat"
+          deny 'NUMT_ARCHIVE_DENIED: source open failed' --replay-archive "$scratch/link.dat"
+          deny 'NUMT_ARCHIVE_DENIED: invalid source file' --replay-archive "$scratch"
+          test "$(sha256sum "$scratch/corrupt.dat")" = "$before"
+          if "$binary" --replay-archive "$scratch/corrupt.dat" > /tmp/numt-network-denial.log 2>&1; then exit 1; fi
+          grep -F 'NUMT_SMOKE_DENIED: network interfaces not isolated' /tmp/numt-network-denial.log
+      - name: Existing native genesis regression after admission changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 180 sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-archive-build/bin/numoneta_replay_candidate --smoke-genesis 2>&1 | tee /tmp/numt-archive-smoke.log
+          grep -F 'NUMT_REPLAY_SMOKE_RESULT=PASS' /tmp/numt-archive-smoke.log
+          grep -F 'NUMT_REPLAY height=0' /tmp/numt-archive-smoke.log
+          grep -F 'Stopping after block import' /tmp/numt-archive-smoke.log
+          echo 'PASS: archive admission gate; real historical replay remains an operator test'
