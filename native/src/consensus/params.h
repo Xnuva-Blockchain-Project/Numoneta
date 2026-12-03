@@ -89,6 +89,13 @@ struct Params {
     uint256 hashGenesisBlock;
     // Historical Numoneta mainnet reference; revival remains disabled.
     bool numoneta_historical{false};
+    // Staged forward rules. Main parameters keep this false until the
+    // complete release is qualified; never exposed as a runtime option.
+    bool numoneta_forward{false};
+    uint256 numoneta_forward_pow_limit{};
+    uint32_t numoneta_forward_initial_bits{0};
+    uint32_t numoneta_forward_spacing{0};
+    uint32_t numoneta_forward_half_life{0};
     int nSubsidyHalvingInterval;
     /**
      * Hashes of blocks that
