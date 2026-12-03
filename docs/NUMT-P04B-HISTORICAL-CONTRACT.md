@@ -1,0 +1,4 @@
+# NUMT-P04B — Historical compatibility reference contract
+The standalone C++20 header models the operator-observed historical reconstruction subsidy (not conventional halving), 200M range predicate, 20-block maturity, the adopted genesis and tip hashes, and the supply upper bound excluding the serialized genesis reward.
+The revival boundary classifies height 175169 and later as disabled in this isolated contract. This is not a final activation mechanism or production fork height. The boundary identity predicate is not ancestry validation; the historical sum is arithmetic, not replay. No donor native consensus, wallet, networking or block data has been modified.
+New CI qualifies only this standalone reference. Previously completed shared-module and policy workflows are retained and run for relevant changes only. Source reference publication, exact historical difficulty and script rules, donor source import and native replay remain required.
