@@ -3825,7 +3825,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& st
      * Post-genesis XNUV proof is enforced contextually with RandomX.
      */
     if (fCheckPOW &&
-        (consensusParams.numoneta_historical || block.hashPrevBlock.IsNull()) &&
+        ((consensusParams.numoneta_historical && !consensusParams.numoneta_forward) || block.hashPrevBlock.IsNull()) &&
         !CheckProofOfWorkImpl(
             block.GetHash(),
             block.nBits,
@@ -4087,13 +4087,14 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     // This source candidate accepts no revival blocks. The authenticated tip
     // is an explicit boundary; full ancestry and replay are still required.
     if (consensusParams.numoneta_historical &&
-        (!numoneta::HistoricalPoWAllowed(nHeight) || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
+        ((!consensusParams.numoneta_forward && !numoneta::HistoricalPoWAllowed(nHeight)) || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "numt-history-boundary", "historical boundary mismatch or revival disabled");
     }
-    if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
+    const auto expected_bits = GetNextWorkRequired(pindexPrev, &block, consensusParams);
+    if (!expected_bits || block.nBits != expected_bits)
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
 
-    if (check_pow && consensusParams.numoneta_historical) {
+    if (check_pow && consensusParams.numoneta_historical && nHeight <= numoneta::historical::TIP_HEIGHT) {
         if (!CheckProofOfWorkImpl(block.GetHash(), block.nBits, consensusParams)) {
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "historical SHA256d proof of work failed");
         }
