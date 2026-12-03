@@ -9,6 +9,10 @@
 #  - CMake 3.26.5, https://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/Packages/
 cmake_minimum_required(VERSION 3.22)
 
+# NUMT-P05: incomplete historical consensus adaptation. Do not configure
+# or produce runnable donor binaries until the native replay gates are reviewed.
+message(FATAL_ERROR "Numoneta native integration in progress: builds disabled pending historical consensus review")
+
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   message(FATAL_ERROR "In-source builds are not allowed.")
 endif()
