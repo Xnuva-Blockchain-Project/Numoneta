@@ -8,11 +8,15 @@
 #include <pow.h>
 #include <primitives/block.h>
 #include <versionbits.h>
+#include <util/translation.h>
 
 #include <deque>
 #include <iostream>
 #include <stdexcept>
 #include <vector>
+
+// Same untranslated callback used by the upstream CLI and test harness.
+const TranslateFn G_TRANSLATION_FUN{nullptr};
 
 namespace {
 void Require(bool result, const char* message)
