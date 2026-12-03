@@ -21,7 +21,7 @@ using util::Join;
  * for both bitcoind and bitcoin-qt, to make it harder for attackers to
  * target servers or GUI users specifically.
  */
-const std::string UA_NAME("Xnuva");
+const std::string UA_NAME("Numoneta");
 
 
 #include <bitcoin-build-info.h>
@@ -94,7 +94,7 @@ std::string LicenseInfo()
                      CLIENT_NAME, "<" CLIENT_URL ">")
                .translated +
            "\n" +
-           _("Duprezo Core continues Xnuva Core and is derived from Bitcoin Core v31.1.") + "\n" +
+           _("Numoneta Core continues the historical AMLToken ledger and uses shared XNUVA components derived from Bitcoin Core v31.1.") + "\n" +
            strprintf(_("Upstream Bitcoin Core source is available from %s."), URL_SOURCE_CODE).translated +
            "\n" +
            "\n" +
