@@ -2272,10 +2272,17 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
     // mainnet.
     // For simplicity, always leave P2SH+WITNESS+TAPROOT on except for the two
     // violating blocks.
-    script_verify_flags flags{SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT};
-    const auto it{consensusparams.script_flag_exceptions.find(*Assert(block_index.phashBlock))};
-    if (it != consensusparams.script_flag_exceptions.end()) {
-        flags = it->second;
+    script_verify_flags flags{};
+    if (consensusparams.numoneta_historical) {
+        // Historical BIP16 is selected by the candidate block timestamp.
+        if (block_index.GetBlockTime() >= 1333238400) flags |= SCRIPT_VERIFY_P2SH;
+        if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_SEGWIT)) {
+            flags |= SCRIPT_VERIFY_WITNESS;
+        }
+    } else {
+        flags = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_TAPROOT;
+        const auto it{consensusparams.script_flag_exceptions.find(*Assert(block_index.phashBlock))};
+        if (it != consensusparams.script_flag_exceptions.end()) flags = it->second;
     }
 
     // Enforce the DERSIG (BIP66) rule
