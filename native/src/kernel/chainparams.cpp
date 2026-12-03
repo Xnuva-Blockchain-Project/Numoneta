@@ -87,10 +87,17 @@ public:
         consensus.BIP34Hash = uint256{};
         consensus.BIP65Height = 388381;
         consensus.BIP66Height = 363725;
-        // Interim sentinels, NOT historical activation claims. Restore exact
-        // legacy BIP9 state machine before removing the native build lock.
+        // Historical CSV and SegWit use branch-local BIP9, not buried heights.
         consensus.CSVHeight = std::numeric_limits<int>::max();
         consensus.SegwitHeight = std::numeric_limits<int>::max();
+        consensus.vDeployments[Consensus::DEPLOYMENT_NUMT_LEGACY_CSV] = {
+            .bit = 0, .nStartTime = 1462060800, .nTimeout = 1493596800,
+            .min_activation_height = 0, .period = 2016, .threshold = 1916,
+            .legacy_timeout_first = true};
+        consensus.vDeployments[Consensus::DEPLOYMENT_NUMT_LEGACY_SEGWIT] = {
+            .bit = 1, .nStartTime = 1479168000, .nTimeout = 1510704000,
+            .min_activation_height = 0, .period = 2016, .threshold = 1916,
+            .legacy_timeout_first = true};
         consensus.MinBIP9WarningHeight = 0;
         consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 600; // historical AMLToken retarget timespan
