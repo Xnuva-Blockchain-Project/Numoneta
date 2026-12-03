@@ -274,9 +274,25 @@ bool PermittedDifficultyTransition(
     uint32_t old_nbits,
     uint32_t new_nbits)
 {
-    (void)height;
-    (void)old_nbits;
-
+    if (params.numoneta_historical) {
+        if (height <= 0 || height > 175168) return false;
+        const auto old_target = DeriveTarget(old_nbits, params.powLimit);
+        const auto new_target = DeriveTarget(new_nbits, params.powLimit);
+        if (!old_target || !new_target) return false;
+        if (height % params.DifficultyAdjustmentInterval() != 0) return new_nbits == old_nbits;
+        // Preliminary bounds only; contextual validation checks exact times.
+        const auto limit = UintToArith256(params.powLimit);
+        arith_uint256 low = *old_target;
+        low /= 4;
+        arith_uint256 high = *old_target;
+        high *= 4;
+        if (high > limit) high = limit;
+        // Compare compact-rounded bounds because historical nBits truncates.
+        arith_uint256 rounded_low, rounded_high;
+        rounded_low.SetCompact(low.GetCompact());
+        rounded_high.SetCompact(high.GetCompact());
+        return *new_target >= rounded_low && *new_target <= rounded_high;
+    }
     if (params.fPowAllowMinDifficultyBlocks) {
         return true;
     }
