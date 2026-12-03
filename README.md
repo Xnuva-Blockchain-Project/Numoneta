@@ -1,4 +1,4 @@
-# Numoneta (NUMT) — Transition Release 1 foundation
+# Numoneta (NUMT) — Profundus foundation
 
 **Status: planning / preservation; no production activation authorised.**
 
@@ -10,14 +10,22 @@ This repository consolidates the sixth independent XNUVA Blockchain Project curr
 - Formal trademark, ticker and domain clearance remains outstanding.
 
 ## Immutable historical evidence
-Same genesis, same authenticated historical ledger, same ownership. Preserve original serialized blocks, addresses and keys; do not recreate balances or mine replacement history. The authenticated recovered snapshot is height 175168, not necessarily the last historical block. See [chain identity](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/CHAIN_IDENTITY.md), [evidence register](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/EVIDENCE_REGISTER.md), [historical recovery](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/HISTORICAL_CHAIN_RECOVERY.md) and [independent reproduction](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/INDEPENDENT_REPRODUCTION.md).
+Same genesis, same authenticated historical ledger, same ownership. Preserve original serialized blocks, addresses and keys; do not recreate balances or mine replacement history. The authenticated recovered snapshot at height 175168 is the adopted revival tip for Profundus, not a claim that it was the final historical block. Later authenticated evidence may establish restitution eligibility but cannot automatically replace the adopted ledger. See [chain identity](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/CHAIN_IDENTITY.md), [evidence register](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/EVIDENCE_REGISTER.md), [historical recovery](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/HISTORICAL_CHAIN_RECOVERY.md) and [independent reproduction](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/INDEPENDENT_REPRODUCTION.md).
 
 Historical PoW is SHA256d, not RandomX. Historical monetary limits and subsidy rules must remain valid at historical heights. No confiscation, additional premine or preferential allocation. The original authorised-peer control is not a feature of the decentralised revival. See [network policy](https://github.com/Xnuva-Blockchain-Project/AMLToken-Revival/blob/0156ba0e239a516471298b5cf8bb1eb055919f12/docs/NETWORK_REVIVAL_POLICY.md).
 
-## Future monetary policy (research only)
-Research a 500 million maximum supply versus a revised mining schedule retaining the 200 million historical monetary limit. All incremental subsidy issuance through open CPU-accessible mining, with declining, predictable rewards and explicit cumulative cap enforcement. The original 145 million block-1 allocation is not proof of current circulating supply, ownership, spendability or complete issuance. Do not assume lost funds may be reclaimed. No activation height, reward amount, decay interval or RandomX seed parameters have been approved. No price or liquidity is promised.
+## Agreed Profundus monetary policy
+The approved Profundus monetary policy is a 500,000,000 NUMT absolute lifetime issuance cap, including a 200,000,000 NUMT Historical Restitution Reserve (HRR). The ordinary issuance ceiling is 300,000,000 NUMT, including all historical issuance. The original block-1 allocation was 145,000,000; future mining capacity is at most 155,000,000 less all other historical ordinary issuance, pending an independent issuance audit.
 
-The JSON manifest is a non-executable evidence and proposal record. The offline supply model is research arithmetic, not consensus code and does not select an emission schedule.
+The HRR is an indefinite, unissued conditional allowance, not a premine, wallet balance, treasury asset or circulating supply. Zero reserve coins are created at launch. Only proven, uncompensated claims may activate the precise amount owed:
+- **HRR-A:** authenticated AMLToken history beyond the adopted tip at height 175168.
+- **HRR-B:** authenticated AMLToken-to-AML Bitcoin swap/migration entitlement, subject to proof of actual surrender or conversion, ownership or entitlement, and absence of duplicate recovery. A promised swap or loss of market value alone does not qualify.
+
+Unused allowance never enters circulation, never expires or reverts to mining or treasury, is never replenished and cannot be reassigned. If no claim succeeds, maximum eventual issuance is 300,000,000 NUMT; partial claims increase that ceiling only by the amount actually issued, up to 500,000,000. Actual issuance may be lower. No additional developer premine. Publish actual cumulative ordinary issuance, actual restitution issuance and remaining conditional allowance separately from circulating supply. No price or liquidity is promised.
+
+This is an approved project policy, not activated consensus. Evidence/provenance, eligibility, migration verification, cross-category deduplication, oversubscription, activation, and native consensus enforcement require implementation, public review and qualification before any issuance.
+
+See the [Numoneta Historical Restitution module](https://github.com/Xnuva-Blockchain-Project/Numoneta-Historical-Restitution). Earlier research manifests and offline models are historical research, not the adopted monetary policy or consensus code. No mining reward, decay interval or production activation parameters have yet been approved.
 
 ## Development sequence
 1. **NUMT-001:** locate exact clean reconstructed source and historical block artifact on project machines; record SHA-256, Git state, licence/attribution, build instructions and evidence provenance. Preserve originals read-only. Compare existing reconstruction branch against main without overwriting documentation.
