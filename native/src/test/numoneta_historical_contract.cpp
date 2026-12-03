@@ -8,6 +8,7 @@
 #include <pow.h>
 #include <numoneta/pow_policy.h>
 #include <numoneta/forward_policy.h>
+#include <numoneta/eligibility_policy.h>
 #include <xnuva/randomx_context.h>
 #include <primitives/block.h>
 #include <versionbits.h>
@@ -163,6 +164,38 @@ int main()
         Require(OrdinarySubsidy(175169, ORDINARY_CAP-1, 1)->cumulative_ordinary == ORDINARY_CAP, "exact cap");
         Require(OrdinarySubsidy(175170, ORDINARY_CAP, 0)->split.public_reward == 0, "no tail");
         Require(!MAINNET_ACTIVATION && !POS_ACTIVATION && !HRR_ACTIVATION, "activation lock");
+        // Candidate provenance checks: only newly issued public subsidy originates eligibility.
+        const auto producer = PreviewProducerValues(175169, HISTORICAL, 1000, 50);
+        Require(producer && producer->producer.total == 1000 &&
+            producer->producer.eligible == 950 && producer->development.total == 50 &&
+            producer->development.eligible == 0, "producer eligibility");
+        Require(!PreviewProducerValues(175169, HISTORICAL, 1000, -1), "negative fees");
+        Require(!PreviewProducerValues(175168, HISTORICAL, 1000, 0), "historical eligibility");
+        const auto fee_only = PreviewProducerValues(175170, ORDINARY_CAP, 0, 50);
+        Require(fee_only && fee_only->producer.eligible == 0, "fee-only eligibility");
+        numoneta::hrr::EntitlementId id{}; id[0] = 1;
+        const numoneta::hrr::AccountingState before{{RESERVE, HISTORICAL, 0}, {}};
+        const std::vector<numoneta::hrr::CandidateEntitlement> claims{
+            {id, numoneta::hrr::Category::historical, 400}};
+        const auto restitution = PreviewRestitutionValues(175169, before, claims);
+        Require(restitution && restitution->outputs.size() == 1 &&
+            restitution->outputs[0].total == 400 && restitution->outputs[0].eligible == 0 &&
+            restitution->accounting.totals.restitution_issued == 400 &&
+            before.totals.restitution_issued == 0, "restitution eligibility");
+        Require(!PreviewRestitutionValues(175168, before, claims), "historical claim");
+        Require(!PreviewRestitutionValues(175170, restitution->accounting,
+            {{id, numoneta::hrr::Category::migration, 400}}), "cross-category claim replay");
+        const std::vector<Value> mixed{producer->producer, producer->development,
+            restitution->outputs[0], {500,0}};
+        const std::vector<Amount> outputs{900, 1000};
+        const auto transferred = Allocate(mixed, outputs);
+        Require(transferred && (*transferred)[0].eligible == 900 &&
+            (*transferred)[1].eligible == 50, "mixed eligibility conservation");
+        const auto fees_burn = Allocate(mixed, std::vector<Amount>{300});
+        Require(fees_burn && (*fees_burn)[0].eligible == 300, "eligible fees cannot reappear");
+        const auto old_only = Allocate(std::vector<Value>{{500,0}, {400,0}, {50,0}},
+            std::vector<Amount>{900});
+        Require(old_only && (*old_only)[0].eligible == 0, "ineligible value laundering");
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
