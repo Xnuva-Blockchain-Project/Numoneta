@@ -1,0 +1,4 @@
+# NUMT-P04E — Canonical block-file audit utility
+Read-only streaming utility for the preserved public blk00000.dat. It uses the already-qualified historical Python oracle and checks framing, record size, exact genesis, contiguous prior-header linkage, historical expected difficulty, median-time-past, proof of work, accumulated work, final tip, record count and exact SHA-256.
+The tool expects a contiguous height-ordered stream without padding or extra records. If the actual archived file uses another layout, stop and investigate rather than changing the canonical file. This is not transaction/Merkle/script validation or native UTXO replay. No file has been uploaded; only synthetic genesis fixtures have been submitted for CI. The full canonical audit must run against a local public-data-only copy later.
+Historical source publication and native donor adaptation remain separate gates. No native node, personal wallet or production service is touched.
