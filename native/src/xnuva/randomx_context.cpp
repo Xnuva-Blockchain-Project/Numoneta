@@ -4,8 +4,7 @@
 #include <primitives/block.h>
 #include <streams.h>
 #include <xnuva/randomx.h>
-
-#include <randomx.h>
+#include <xnuva/shared_randomx_adapter.h>
 
 #include <algorithm>
 #include <memory>
@@ -53,133 +52,15 @@ std::optional<RandomXSeed> ResolveRandomXSeed(
 }
 
 struct RandomXLightCache::Impl {
-    randomx_cache* cache{nullptr};
-    randomx_flags vm_flags{RANDOMX_FLAG_V2};
-
-    explicit Impl(const uint256& seed_block_id)
-    {
-        // Prefer supported acceleration, retaining portable fallback.
-        const randomx_flags recommended{
-            randomx_get_flags()
-        };
-
-        cache = randomx_alloc_cache(recommended);
-
-        if (cache != nullptr) {
-            vm_flags = static_cast<randomx_flags>(
-                recommended | RANDOMX_FLAG_V2);
-        } else {
-            cache = randomx_alloc_cache(
-                RANDOMX_FLAG_DEFAULT);
-        }
-
-        if (cache == nullptr) {
-            throw RandomXResourceError(
-                "RandomX light cache allocation failed");
-        }
-
-        randomx_init_cache(
-            cache,
-            seed_block_id.data(),
-            seed_block_id.size());
-    }
-
-    ~Impl()
-    {
-        if (cache != nullptr) {
-            randomx_release_cache(cache);
-        }
-    }
+    shared_adapter::LightContext context;
+    explicit Impl(const RandomXSeed& seed)
+        : context{seed, randomx_foundation::LightMode::Recommended} {}
 };
 
 struct RandomXMiningHasher::Impl {
-    randomx_cache* cache{nullptr};
-    randomx_vm* vm{nullptr};
-
-    explicit Impl(
-        const RandomXSeed& seed)
-    {
-        /*
-         * First try RandomX's machine-recommended light-mode
-         * acceleration flags. V2 is applied to the VM.
-         */
-        const randomx_flags recommended{
-            randomx_get_flags()
-        };
-
-        cache = randomx_alloc_cache(
-            recommended);
-
-        if (cache != nullptr) {
-            randomx_init_cache(
-                cache,
-                seed.block_id.data(),
-                seed.block_id.size());
-
-            const randomx_flags vm_flags{
-                recommended |
-                RANDOMX_FLAG_V2
-            };
-
-            vm = randomx_create_vm(
-                vm_flags,
-                cache,
-                nullptr);
-        }
-
-        /*
-         * Conservative portable fallback. This is the same
-         * algorithm and produces the same 32-byte RandomX v2
-         * digest; only execution speed changes.
-         */
-        if (vm == nullptr) {
-            if (cache != nullptr) {
-                randomx_release_cache(cache);
-                cache = nullptr;
-            }
-
-            cache = randomx_alloc_cache(
-                RANDOMX_FLAG_DEFAULT);
-
-            if (cache == nullptr) {
-                throw RandomXResourceError(
-                    "RandomX mining cache allocation failed");
-            }
-
-            randomx_init_cache(
-                cache,
-                seed.block_id.data(),
-                seed.block_id.size());
-
-            vm = randomx_create_vm(
-                RANDOMX_FLAG_V2,
-                cache,
-                nullptr);
-        }
-
-        if (vm == nullptr) {
-            if (cache != nullptr) {
-                randomx_release_cache(cache);
-                cache = nullptr;
-            }
-
-            throw RandomXResourceError(
-                "RandomX v2 mining VM allocation failed");
-        }
-    }
-
-    ~Impl()
-    {
-        if (vm != nullptr) {
-            randomx_destroy_vm(vm);
-            vm = nullptr;
-        }
-
-        if (cache != nullptr) {
-            randomx_release_cache(cache);
-            cache = nullptr;
-        }
-    }
+    shared_adapter::LightContext context;
+    explicit Impl(const RandomXSeed& seed)
+        : context{seed, randomx_foundation::LightMode::Recommended} {}
 };
 
 RandomXMiningHasher::RandomXMiningHasher(
@@ -195,33 +76,13 @@ RandomXMiningHasher::~RandomXMiningHasher() = default;
 uint256 RandomXMiningHasher::Hash(
     std::span<const std::byte> input) const
 {
-    uint256 result;
-
-    randomx_calculate_hash(
-        m_impl->vm,
-        input.data(),
-        input.size(),
-        result.begin());
-
-    return result;
+    return m_impl->context.Hash(input);
 }
 
 uint256 RandomXMiningHasher::HashHeader(
     const CBlockHeader& header) const
 {
-    DataStream stream{};
-    stream << header;
-
-    if (stream.size() != 80) {
-        throw std::runtime_error(
-            "Xnuva RandomX mining header serialization is not 80 bytes");
-    }
-
-    return Hash(
-        std::span<const std::byte>{
-            stream.data(),
-            stream.size()
-        });
+    return m_impl->context.HashHeader(header);
 }
 
 
@@ -229,7 +90,7 @@ RandomXLightCache::RandomXLightCache(
     RandomXSeed seed)
     : m_seed{std::move(seed)},
       m_impl{std::make_unique<Impl>(
-          m_seed.block_id)}
+          m_seed)}
 {
 }
 
@@ -244,58 +105,13 @@ RandomXLightCache::Seed() const noexcept
 uint256 RandomXLightCache::Hash(
     std::span<const std::byte> input) const
 {
-    std::unique_ptr<
-        randomx_vm,
-        decltype(&randomx_destroy_vm)
-    > vm{
-        randomx_create_vm(
-            m_impl->vm_flags,
-            m_impl->cache,
-            nullptr),
-        &randomx_destroy_vm
-    };
-
-    // A failed accelerated VM must not disable validation.
-    // The cache is immutable and can serve a portable VM.
-    if (!vm && m_impl->vm_flags != RANDOMX_FLAG_V2) {
-        vm.reset(randomx_create_vm(
-            RANDOMX_FLAG_V2,
-            m_impl->cache,
-            nullptr));
-    }
-
-    if (!vm) {
-        throw RandomXResourceError(
-            "RandomX v2 light VM allocation failed");
-    }
-
-    uint256 result;
-
-    randomx_calculate_hash(
-        vm.get(),
-        input.data(),
-        input.size(),
-        result.begin());
-
-    return result;
+    return m_impl->context.Hash(input);
 }
 
 uint256 RandomXLightCache::HashHeader(
     const CBlockHeader& header) const
 {
-    DataStream stream{};
-    stream << header;
-
-    if (stream.size() != 80) {
-        throw std::runtime_error(
-            "Xnuva RandomX header serialization is not 80 bytes");
-    }
-
-    return Hash(
-        std::span<const std::byte>{
-            stream.data(),
-            stream.size()
-        });
+    return m_impl->context.HashHeader(header);
 }
 
 RandomXLightContextCache::RandomXLightContextCache(
