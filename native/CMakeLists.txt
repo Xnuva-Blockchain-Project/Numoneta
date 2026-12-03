@@ -709,6 +709,7 @@ duprezo_shared_header(AMOUNT Xnuva-Atomic-Amount-Arithmetic consensus/amount_ari
 duprezo_shared_header(FEE_RATIO Xnuva-Fee-Ratio-Arithmetic util/fee_ratio_arithmetic.h)
 duprezo_shared_header(TX_STRUCTURE Xnuva-Transaction-Structure consensus/tx_structure.h)
 duprezo_shared_header(MERKLE Xnuva-Merkle-Commitment consensus/merkle_reduction.h)
+duprezo_shared_header(HRR Numoneta-Historical-Restitution numoneta/hrr/entitlement_accounting.hpp)
 
 option(DUPREZO_NATIVE_CPU_MINING "Build isolated regtest shared CPU mining candidate" OFF)
 if(DUPREZO_NATIVE_CPU_MINING)
