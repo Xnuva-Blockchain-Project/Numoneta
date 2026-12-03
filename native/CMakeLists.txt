@@ -12,6 +12,11 @@ cmake_minimum_required(VERSION 3.22)
 # NUMT-P05: default deny. Only static/object compilation is permitted until
 # historical replay and network isolation are qualified.
 option(NUMONETA_COMPILE_ONLY "Permit isolated native object compilation; no node binaries" OFF)
+option(NUMONETA_REPLAY_LINK_ONLY "Link a non-operational historical replay candidate" OFF)
+if(NUMONETA_REPLAY_LINK_ONLY)
+  set(ENABLE_WALLET OFF CACHE BOOL "No wallet in replay candidate" FORCE)
+  set(DUPREZO_ENABLE_QUANTUMSHIELD OFF CACHE BOOL "No revival features in replay candidate" FORCE)
+endif()
 if(NOT NUMONETA_COMPILE_ONLY)
   message(FATAL_ERROR "Numoneta native integration: use NUMONETA_COMPILE_ONLY for isolated compile checks only")
 endif()
