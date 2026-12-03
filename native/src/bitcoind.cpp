@@ -31,6 +31,16 @@
 #include <any>
 #include <functional>
 #include <optional>
+#if defined(NUMONETA_REPLAY_SMOKE)
+#include <cstdlib>
+#include <fstream>
+#include <ifaddrs.h>
+#include <net/if.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <string_view>
+#include <vector>
+#endif
 
 using node::NodeContext;
 
@@ -259,7 +269,48 @@ static bool AppInit(NodeContext& node)
 
 MAIN_FUNCTION
 {
-#if defined(NUMONETA_REPLAY_LINK_ONLY)
+#if defined(NUMONETA_REPLAY_SMOKE)
+    // No arbitrary data paths or configuration arguments. Only a synthetic
+    // genesis startup is allowed in a non-root, disconnected namespace.
+    if (argc != 2 || std::string_view{argv[1]} != "--smoke-genesis" || geteuid() == 0) {
+        tfm::format(std::cerr, "NUMT_SMOKE_DENIED: expected non-root --smoke-genesis\n");
+        return EXIT_FAILURE;
+    }
+    struct ifaddrs* interfaces = nullptr;
+    if (getifaddrs(&interfaces) != 0 || !interfaces) return EXIT_FAILURE;
+    bool isolated = true;
+    for (auto* it = interfaces; it; it = it->ifa_next) {
+        if (!it->ifa_name || std::string_view{it->ifa_name} != "lo" || (it->ifa_flags & IFF_UP)) isolated = false;
+    }
+    freeifaddrs(interfaces);
+    if (!isolated) {
+        tfm::format(std::cerr, "NUMT_SMOKE_DENIED: network interfaces not isolated\n");
+        return EXIT_FAILURE;
+    }
+    umask(0077);
+    char scratch[] = "/tmp/numoneta-smoke-XXXXXX";
+    if (!mkdtemp(scratch)) return EXIT_FAILURE;
+    const std::string root{scratch};
+    const std::string conf = root + "/replay.conf";
+    { std::ofstream file{conf}; if (!file) return EXIT_FAILURE; }
+    // A fixed argument set; the user cannot pass a live datadir, wallet,
+    // RPC options, external block archive, or production network parameters.
+    std::vector<std::string> fixed{
+        "numoneta_replay_candidate", "-chain=main", "-datadir=" + root,
+        "-conf=" + conf, "-nosettings", "-server=0", "-listen=0",
+        "-listenonion=0", "-dnsseed=0", "-fixedseeds=0", "-discover=0",
+        "-natpmp=0", "-networkactive=0", "-connect=0", "-onion=0",
+        "-i2pacceptincoming=0", "-privatebroadcast=0", "-persistmempool=0",
+        "-stopafterblockimport=1", "-assumevalid=0", "-minimumchainwork=0",
+        "-blocksxor=0", "-printtoconsole=1"
+    };
+    std::vector<char*> fixed_argv;
+    for (auto& arg : fixed) fixed_argv.push_back(arg.data());
+    argc = static_cast<int>(fixed_argv.size());
+    fixed_argv.push_back(nullptr);
+    argv = fixed_argv.data();
+    tfm::format(std::cout, "NUMT_SMOKE_SCRATCH=%s\n", root);
+#elif defined(NUMONETA_REPLAY_LINK_ONLY)
     // Reject before argument parsing or inherited configuration/datadir access.
     // This target is for link qualification, not historical runtime yet.
     tfm::format(std::cerr, "NUMT_REPLAY_LOCKED: runtime not authorised\n");
