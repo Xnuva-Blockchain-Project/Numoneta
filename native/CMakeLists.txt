@@ -235,7 +235,8 @@ check_linker_supports_pie(configure_warnings)
 add_library(core_interface INTERFACE)
 # Reuse the already qualified Numoneta historical reference; no second copy.
 target_include_directories(core_interface INTERFACE
-  "${CMAKE_CURRENT_SOURCE_DIR}/../profundus/historical/include")
+  "${CMAKE_CURRENT_SOURCE_DIR}/../profundus/historical/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../profundus/include")
 add_library(core_interface_relwithdebinfo INTERFACE)
 add_library(core_interface_debug INTERFACE)
 target_link_libraries(core_interface INTERFACE
