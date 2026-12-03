@@ -9,9 +9,15 @@
 #  - CMake 3.26.5, https://mirror.stream.centos.org/9-stream/AppStream/x86_64/os/Packages/
 cmake_minimum_required(VERSION 3.22)
 
-# NUMT-P05: incomplete historical consensus adaptation. Do not configure
-# or produce runnable donor binaries until the native replay gates are reviewed.
-message(FATAL_ERROR "Numoneta native integration in progress: builds disabled pending historical consensus review")
+# NUMT-P05: default deny. Only static/object compilation is permitted until
+# historical replay and network isolation are qualified.
+option(NUMONETA_COMPILE_ONLY "Permit isolated native object compilation; no node binaries" OFF)
+if(NOT NUMONETA_COMPILE_ONLY)
+  message(FATAL_ERROR "Numoneta native integration: use NUMONETA_COMPILE_ONLY for isolated compile checks only")
+endif()
+foreach(flag IN ITEMS BUILD_BITCOIN_BIN BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_TESTS BUILD_TX BUILD_UTIL BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_KERNEL_TEST BUILD_WALLET_TOOL BUILD_BENCH BUILD_FUZZ_BINARY BUILD_FOR_FUZZING ENABLE_IPC BUILD_GUI_TESTS INSTALL_MAN DUPREZO_NATIVE_CPU_MINING DUPREZO_TEST_SHARED_RANDOMX)
+  set(${flag} OFF CACHE BOOL "Locked off during Numoneta compile-only qualification" FORCE)
+endforeach()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   message(FATAL_ERROR "In-source builds are not allowed.")
@@ -435,7 +441,7 @@ endif()
 include(AddBoostIfNeeded)
 add_boost_if_needed()
 
-if(BUILD_DAEMON OR BUILD_GUI OR BUILD_CLI OR BUILD_TESTS OR BUILD_BENCH OR BUILD_FUZZ_BINARY)
+if(NUMONETA_COMPILE_ONLY OR BUILD_DAEMON OR BUILD_GUI OR BUILD_CLI OR BUILD_TESTS OR BUILD_BENCH OR BUILD_FUZZ_BINARY)
   find_package(Libevent 2.1.8 MODULE REQUIRED)
 endif()
 
