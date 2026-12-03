@@ -3,8 +3,16 @@ on:
   push:
     branches: [development/numoneta-profundus-native-import]
     paths:
-      - 'native/**'
+      - 'native/CMakeLists.txt'
+      - 'native/src/consensus/**'
+      - 'native/src/kernel/chainparams.cpp'
+      - 'native/src/deployment*'
+      - 'native/src/versionbits*'
+      - 'native/src/validation.cpp'
+      - 'native/src/init.cpp'
+      - 'native/src/xnuva/pow_validation.cpp'
       - '.github/workflows/numoneta-native-compile-only.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
