@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Pure in-memory native historical contracts. No node, wallet, disk or network.
 #include <chain.h>
+#include <chainparamsbase.h>
+#include <common/args.h>
+#include <clientversion.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
 #include <deploymentstatus.h>
@@ -101,6 +104,9 @@ int main()
         const auto& params = chain->GetConsensus();
         const auto& genesis = chain->GenesisBlock();
         Require(params.numoneta_historical, "wrong consensus mode");
+        Require(CreateBaseChainParams(ChainType::MAIN)->RPCPort() == 23248, "historical RPC identity");
+        Require(std::string{BITCOIN_CONF_FILENAME} == "numoneta.conf", "isolated config identity");
+        Require(UA_NAME == "Numoneta", "peer user agent identity");
         Require(genesis.GetHash().GetHex() == "00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538", "genesis identity");
         Require(genesis.hashMerkleRoot.GetHex() == "86f66413faa11cb678541c8b635a42845cefe9951ed528fb20e0306be22500d2", "genesis merkle");
         Require(CheckProofOfWorkImpl(genesis.GetHash(), genesis.nBits, params), "genesis proof");
