@@ -7,6 +7,7 @@
 #include <kernel/chainparams.h>
 #include <pow.h>
 #include <numoneta/pow_policy.h>
+#include <xnuva/randomx_context.h>
 #include <primitives/block.h>
 #include <versionbits.h>
 #include <util/translation.h>
@@ -117,6 +118,24 @@ int main()
         Require(numoneta::PlannedPoW(175169) == PoWAlgorithm::RandomX, "planned revival algorithm");
         Require(!numoneta::HistoricalPoWAllowed(175169), "historical runtime must stay locked");
         Require(!numoneta::HistoricalPoWAllowed(-1), "negative height allowed");
+        // Reuse the donor's already frozen RandomX V2 header vector.
+        CBlockHeader header{};
+        header.nVersion = 1;
+        header.hashMerkleRoot = uint256{"fb923316be9e4f5db3467d8c2d159bb3a27fa9ba2c71703c078a0ea7ccb676e8"};
+        header.nTime = 1788642000;
+        header.nBits = 0x207fffff;
+        header.nNonce = 0;
+        const xnuva::RandomXSeed seed{0, uint256{"2d95b3b13732ae491122eaacd12098b297ddbb0180f0f6bdfaeee555be491aae"}};
+        {
+            xnuva::RandomXLightContextCache cache{1};
+            const auto context = cache.Get(seed);
+            Require(context->HashHeader(header).GetHex() == "80b59afe417178f46435a111204c14604d13971b812588e612597a50f9717085", "shared validation hash vector");
+            Require(cache.Get(seed) == context, "shared cache reuse");
+        }
+        {
+            xnuva::RandomXMiningHasher miner{seed};
+            Require(miner.HashHeader(header).GetHex() == "80b59afe417178f46435a111204c14604d13971b812588e612597a50f9717085", "shared mining hash vector");
+        }
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
