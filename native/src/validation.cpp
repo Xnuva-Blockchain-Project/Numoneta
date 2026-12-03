@@ -7,6 +7,7 @@
 
 #include <validation.h>
 #include <numoneta/historical.hpp>
+#include <numoneta/pow_policy.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -4086,7 +4087,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     // This source candidate accepts no revival blocks. The authenticated tip
     // is an explicit boundary; full ancestry and replay are still required.
     if (consensusParams.numoneta_historical &&
-        (nHeight > numoneta::historical::TIP_HEIGHT || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
+        (!numoneta::HistoricalPoWAllowed(nHeight) || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "numt-history-boundary", "historical boundary mismatch or revival disabled");
     }
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
