@@ -34,9 +34,9 @@
       "id": "RANDOMX",
       "repository": "Xnuva-Blockchain-Project/Xnuva-RandomX-Engine",
       "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
-      "status": "central-qualified-native-adoption-pending",
-      "qualification": "native-review-required",
-      "native_status": "shared native validation and mining context adapters qualified 47147186946"
+      "status": "native-context-qualified",
+      "qualification": "native delta passed 47147186946",
+      "native_status": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated"
     },
     {
       "id": "MINING",
@@ -74,9 +74,9 @@
       "id": "RETARGET",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Retarget-Arithmetic",
       "revision": "ff8eb84d0fd20b530e46a3ba3daa6b3e355231de",
-      "status": "review-only-native-asert",
-      "qualification": "native-review-required",
-      "native_status": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected"
+      "status": "forward-candidate-qualified",
+      "qualification": "native delta passed 47148775504",
+      "native_status": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected"
     },
     {
       "id": "TARGET_WORK",
@@ -90,9 +90,9 @@
       "id": "AMOUNT",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Atomic-Amount-Arithmetic",
       "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
-      "status": "candidate",
-      "qualification": "standalone-contract",
-      "native_status": "native MoneyRange adapter; delta qualification passed 47141772848"
+      "status": "native-adapter-qualified",
+      "qualification": "native delta passed 47141772848; additional P17 delta pending",
+      "native_status": "Native range and checked transaction/replay amount arithmetic"
     },
     {
       "id": "FEE_RATIO",
@@ -130,9 +130,9 @@
       "id": "QUANTUMSHIELD_REFERENCE",
       "repository": "Xnuva-Blockchain-Project/Aurzola",
       "revision": "ce208f007423e7e5b3361796c6b9f96e65bb29df",
-      "status": "temporary-reference-only",
-      "qualification": "native-review-required",
-      "native_status": "existing pinned Aurzola provider, protected transaction, validation and key envelope consumed by isolated native laboratory target; qualification pending"
+      "status": "laboratory-reference-qualified",
+      "qualification": "native lab passed 47153197073",
+      "native_status": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus"
     },
     {
       "id": "LOCALISATION",
@@ -170,17 +170,17 @@
       "id": "POS",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Proof-of-Stake-Engine",
       "revision": "a9908110a2807980ac5326bd1c84efa04b6fe593",
-      "status": "candidate",
-      "qualification": "foundation-review-required",
-      "native_status": "shared engine foundation only; Numoneta-specific value eligibility candidate uses existing policy; no hybrid activation"
+      "status": "eligibility-candidate-qualified",
+      "qualification": "native delta passed 47152074301",
+      "native_status": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation"
     },
     {
       "id": "HRR",
       "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
       "revision": "20c395565b85f3666912bfb8c11d1264c3474647",
-      "status": "candidate",
-      "qualification": "central candidate passed 47151500694 and 47151499735",
-      "native_status": "pinned candidate preview integrated in selective eligibility; native delta passed 47152074301"
+      "status": "accounting-candidate-qualified",
+      "qualification": "central 47151500694, 47151499735; native 47152074301",
+      "native_status": "Accounting and eligibility preview; evidence authentication and issuance inactive"
     }
   ],
   "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
@@ -193,20 +193,20 @@
   "native_integration": {
     "ANCESTRY": "existing native header consumer",
     "TARGET_WORK": "existing native header consumer",
-    "RANDOMX": "shared native validation and mining context adapters qualified 47147186946",
+    "RANDOMX": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated",
     "MINING": "pinned optional donor adapter; disabled",
     "RESILIENCE": "pinned optional donor adapter; disabled",
     "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
-    "QUANTUMSHIELD_REFERENCE": "existing pinned Aurzola provider, protected transaction, validation and key envelope consumed by isolated native laboratory target; qualification pending",
-    "AMOUNT": "native MoneyRange adapter; delta qualification passed 47141772848",
+    "QUANTUMSHIELD_REFERENCE": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus",
+    "AMOUNT": "Native range and checked transaction/replay amount arithmetic",
     "FEE_RATIO": "native FeeFrac arithmetic adapter; delta qualification passed 47141772848",
     "TX_STRUCTURE": "native transaction output and duplicate input adapter; delta qualification passed 47141772848",
     "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848",
     "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
     "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
-    "RETARGET": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected",
-    "HRR": "pinned candidate preview integrated in selective eligibility; native delta passed 47152074301",
-    "POS": "shared engine foundation only; Numoneta-specific value eligibility candidate uses existing policy; no hybrid activation"
+    "RETARGET": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected",
+    "HRR": "Accounting and eligibility preview; evidence authentication and issuance inactive",
+    "POS": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation"
   },
   "pending_shared_upgrades": {}
 }
