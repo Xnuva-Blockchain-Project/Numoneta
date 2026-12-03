@@ -46,9 +46,9 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
             boundary->nChainWork != UintToArith256(uint256{"00000000000000000000000000000000000000000000000000048f2b9dfa1d51"}) ||
             tip->nChainWork < boundary->nChainWork)
             throw std::runtime_error("NUMONETA MINING SAFETY: historical identity or chainwork mismatch");
-        // Still deny block production until the subsidy/development payout
-        // path is integrated in the same native BlockAssembler/ConnectBlock.
-        throw std::runtime_error("NUMONETA MINING SAFETY: forward monetary integration required");
+        // Independent release gate: production parameters, wallet and
+        // actual block acceptance must be qualified before enabling mining.
+        throw std::runtime_error("NUMONETA MINING SAFETY: production qualification required");
     }
     const uint256 expected_block1{MAINNET_BLOCK1};
     const uint256 expected_anchor{MAINNET_BURIED_ANCHOR};
