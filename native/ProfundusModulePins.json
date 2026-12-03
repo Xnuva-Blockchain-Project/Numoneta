@@ -60,7 +60,7 @@
       "revision": "90a7e24085f518e76ca8c81a8f03dd4260b9423c",
       "status": "review-only-existing-randomx",
       "qualification": "standalone-contract",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "not adopted: shared legacy selector returns Scrypt, not historical SHA256d"
     },
     {
       "id": "SEED_TRACKER",
@@ -68,7 +68,7 @@
       "revision": "354fa5a52b104c15d285661640e40156843299df",
       "status": "candidate",
       "qualification": "standalone-contract",
-      "native_status": "inventory only; adoption pending"
+      "native_status": "not adopted: activation-relative seed schedule differs from inherited lagged schedule"
     },
     {
       "id": "RETARGET",
@@ -92,7 +92,7 @@
       "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
       "status": "candidate",
       "qualification": "standalone-contract",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "native MoneyRange adapter; delta qualification pending"
     },
     {
       "id": "FEE_RATIO",
@@ -100,7 +100,7 @@
       "revision": "92035486797f1a3a95850db610d45663dc877ee2",
       "status": "candidate",
       "qualification": "standalone-contract",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "native FeeFrac arithmetic adapter; delta qualification pending"
     },
     {
       "id": "ANCESTRY",
@@ -116,7 +116,7 @@
       "revision": "ffe41e3f192659cba361d9f80c8d5b73f87d85f8",
       "status": "candidate",
       "qualification": "standalone-contract",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "native transaction output and duplicate input adapter; delta qualification pending"
     },
     {
       "id": "MERKLE",
@@ -124,7 +124,7 @@
       "revision": "1ca06017b4e6773e5cd6be22668e4781c8d82c14",
       "status": "candidate",
       "qualification": "standalone-contract",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification pending"
     },
     {
       "id": "QUANTUMSHIELD_REFERENCE",
@@ -197,6 +197,12 @@
     "MINING": "pinned optional donor adapter; disabled",
     "RESILIENCE": "pinned optional donor adapter; disabled",
     "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
-    "QUANTUMSHIELD_REFERENCE": "reference only; not a second production module"
+    "QUANTUMSHIELD_REFERENCE": "reference only; not a second production module",
+    "AMOUNT": "native MoneyRange adapter; delta qualification pending",
+    "FEE_RATIO": "native FeeFrac arithmetic adapter; delta qualification pending",
+    "TX_STRUCTURE": "native transaction output and duplicate input adapter; delta qualification pending",
+    "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification pending",
+    "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
+    "POW_TRANSITION": "not adopted: shared legacy selector returns Scrypt, not historical SHA256d"
   }
 }
