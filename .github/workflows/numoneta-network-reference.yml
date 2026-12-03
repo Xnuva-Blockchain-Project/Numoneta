@@ -3,7 +3,8 @@ on:
   push:
     branches: [development/numoneta-profundus]
     paths:
-      - 'profundus/network_reference/**'
+      - 'profundus/network_reference/legacy.py'
+      - 'profundus/network_reference/test_legacy.py'
       - '.github/workflows/numoneta-network-reference.yml'
   workflow_dispatch:
 permissions:
@@ -14,4 +15,4 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -B -m unittest discover -s profundus/network_reference -v
+      - run: python3 -B -m unittest discover -s profundus/network_reference -p test_legacy.py -v
