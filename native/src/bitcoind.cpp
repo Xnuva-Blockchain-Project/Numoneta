@@ -40,6 +40,11 @@
 #include <unistd.h>
 #include <string_view>
 #include <vector>
+#if defined(NUMONETA_REPLAY_ARCHIVE)
+#include <crypto/sha256.h>
+#include <array>
+#include <fcntl.h>
+#endif
 #endif
 
 using node::NodeContext;
@@ -272,7 +277,13 @@ MAIN_FUNCTION
 #if defined(NUMONETA_REPLAY_SMOKE)
     // No arbitrary data paths or configuration arguments. Only a synthetic
     // genesis startup is allowed in a non-root, disconnected namespace.
-    if (argc != 2 || std::string_view{argv[1]} != "--smoke-genesis" || geteuid() == 0) {
+    const bool genesis_only = argc == 2 && std::string_view{argv[1]} == "--smoke-genesis";
+#if defined(NUMONETA_REPLAY_ARCHIVE)
+    const bool archive_mode = argc == 3 && std::string_view{argv[1]} == "--replay-archive";
+#else
+    constexpr bool archive_mode = false;
+#endif
+    if ((!genesis_only && !archive_mode) || geteuid() == 0) {
         tfm::format(std::cerr, "NUMT_SMOKE_DENIED: expected non-root --smoke-genesis\n");
         return EXIT_FAILURE;
     }
@@ -304,6 +315,59 @@ MAIN_FUNCTION
         "-stopafterblockimport=1", "-assumevalid=0", "-minimumchainwork=0",
         "-blocksxor=0", "-printtoconsole=1"
     };
+#if defined(NUMONETA_REPLAY_ARCHIVE)
+    if (archive_mode) {
+        // Copy bytes into the private scratch directory and authenticate the
+        // copy before handing it to the normal native block-file importer.
+        // Never open a source path for writing; reject symlinks and devices.
+        const int source = open(argv[2], O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+        if (source < 0) {
+            tfm::format(std::cerr, "NUMT_ARCHIVE_DENIED: source open failed\n");
+            return EXIT_FAILURE;
+        }
+        struct stat info{};
+        if (fstat(source, &info) != 0 || !S_ISREG(info.st_mode) ||
+            info.st_size <= 0 || static_cast<uint64_t>(info.st_size) > 4ULL * 1024 * 1024 * 1024) {
+            close(source);
+            tfm::format(std::cerr, "NUMT_ARCHIVE_DENIED: invalid source file\n");
+            return EXIT_FAILURE;
+        }
+        const std::string copy = root + "/verified-blocks.dat";
+        std::ofstream output{copy, std::ios::binary};
+        CSHA256 digest;
+        std::array<unsigned char, 65536> buffer{};
+        uint64_t copied{0};
+        bool ok = static_cast<bool>(output);
+        while (ok) {
+            const auto n = read(source, buffer.data(), buffer.size());
+            if (n == 0) break;
+            if (n < 0 || copied + static_cast<uint64_t>(n) > static_cast<uint64_t>(info.st_size)) {
+                ok = false;
+                break;
+            }
+            copied += static_cast<uint64_t>(n);
+            digest.Write(buffer.data(), static_cast<size_t>(n));
+            output.write(reinterpret_cast<const char*>(buffer.data()), n);
+            ok = static_cast<bool>(output);
+        }
+        close(source);
+        output.close();
+        unsigned char hash[CSHA256::OUTPUT_SIZE];
+        digest.Finalize(hash);
+        constexpr char HEX[] = "0123456789abcdef";
+        std::string hex;
+        for (unsigned char b : hash) { hex += HEX[b >> 4]; hex += HEX[b & 15]; }
+        if (!ok || !output || copied != static_cast<uint64_t>(info.st_size) ||
+            hex != "77b005775f3d87429571a52b491aeadd0787b3350b3b96249fb1a169964cbf03" ||
+            chmod(copy.c_str(), 0400) != 0) {
+            unlink(copy.c_str());
+            tfm::format(std::cerr, "NUMT_ARCHIVE_DENIED: canonical digest or copy verification failed\n");
+            return EXIT_FAILURE;
+        }
+        fixed.push_back("-loadblock=" + copy);
+        tfm::format(std::cout, "NUMT_ARCHIVE_VERIFIED=%s\n", hex);
+    }
+#endif
     std::vector<char*> fixed_argv;
     for (auto& arg : fixed) fixed_argv.push_back(arg.data());
     argc = static_cast<int>(fixed_argv.size());
