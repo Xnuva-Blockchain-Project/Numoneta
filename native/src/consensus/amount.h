@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <numoneta/historical.hpp>
+#include <consensus/amount_arithmetic.h>
 
 /** Amount in satoshis (Can be negative) */
 typedef int64_t CAmount;
@@ -27,6 +28,6 @@ static constexpr CAmount COIN = 100000000;
 // Historical monetary range only; revival issuance caps will be enforced separately.
 static constexpr CAmount MAX_MONEY = numoneta::historical::MAX_MONEY;
 static_assert(COIN == numoneta::historical::COIN);
-inline bool MoneyRange(const CAmount& nValue) { return (nValue >= 0 && nValue <= MAX_MONEY); }
+inline bool MoneyRange(const CAmount& nValue) { return xnuva::amount::InRange(nValue, MAX_MONEY); }
 
 #endif // BITCOIN_CONSENSUS_AMOUNT_H
