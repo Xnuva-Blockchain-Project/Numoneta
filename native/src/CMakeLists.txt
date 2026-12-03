@@ -488,3 +488,15 @@ endif()
 if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
+
+# NUMT-P05I: deliberately isolated native test; no daemon or wallet runtime.
+# EXCLUDE_FROM_ALL means it must be explicitly requested by the CI job.
+if(NUMONETA_COMPILE_ONLY)
+  add_executable(numoneta_historical_contract EXCLUDE_FROM_ALL
+    test/numoneta_historical_contract.cpp
+    versionbits.cpp
+  )
+  target_link_libraries(numoneta_historical_contract PRIVATE
+    core_interface bitcoin_common bitcoin_consensus bitcoin_util Boost::headers
+  )
+endif()
