@@ -7,6 +7,7 @@
 
 #include <span.h>
 #include <util/check.h>
+#include <util/fee_ratio_arithmetic.h>
 
 #include <compare>
 #include <cstdint>
@@ -38,67 +39,15 @@
  */
 struct FeeFrac
 {
-    /** Helper function for 32*64 signed multiplication, returning an unspecified but totally
-     *  ordered type. This is a fallback version, separate so it can be tested on platforms where
-     *  it isn't actually needed. */
     static inline std::pair<int64_t, uint32_t> MulFallback(int64_t a, int32_t b) noexcept
-    {
-        int64_t low = int64_t{static_cast<uint32_t>(a)} * b;
-        int64_t high = (a >> 32) * b;
-        return {high + (low >> 32), static_cast<uint32_t>(low)};
-    }
-
-    /** Helper function for 96/32 signed division, rounding towards negative infinity (if
-     *  round_down) or positive infinity (if !round_down). This is a fallback version, separate so
-     *  that it can be tested on platforms where it isn't actually needed.
-     *
-     * The exact behavior with negative n does not really matter, but this implementation chooses
-     * to be consistent for testability reasons.
-     *
-     * The result must fit in an int64_t, and d must be strictly positive. */
+    { return xnuva::fee::MulFallback(a, b); }
     static inline int64_t DivFallback(std::pair<int64_t, uint32_t> n, int32_t d, bool round_down) noexcept
-    {
-        Assume(d > 0);
-        // Compute quot_high = n.first / d, so the result becomes
-        // (n.second + (n.first - quot_high * d) * 2**32) / d + (quot_high * 2**32), or
-        // (n.second + (n.first % d) * 2**32) / d + (quot_high * 2**32).
-        int64_t quot_high = n.first / d;
-        // Evaluate the parenthesized expression above, so the result becomes
-        // n_low / d + (quot_high * 2**32)
-        int64_t n_low = ((n.first % d) << 32) + n.second;
-        // Evaluate the division so the result becomes quot_low + quot_high * 2**32. It is possible
-        // that the / operator here rounds in the wrong direction (if n_low is not a multiple of
-        // size, and is (if round_down) negative, or (if !round_down) positive). If so, make a
-        // correction.
-        int64_t quot_low = n_low / d;
-        int32_t mod_low = n_low % d;
-        quot_low += (mod_low > 0) - (mod_low && round_down);
-        // Combine and return the result
-        return (quot_high << 32) + quot_low;
-    }
-
+    { Assume(d > 0); return xnuva::fee::DivFallback(n, d, round_down); }
 #ifdef __SIZEOF_INT128__
-    /** Helper function for 32*64 signed multiplication, returning an unspecified but totally
-     *  ordered type. This is a version relying on __int128. */
     static inline __int128 Mul(int64_t a, int32_t b) noexcept
-    {
-        return __int128{a} * b;
-    }
-
-    /** Helper function for 96/32 signed division, rounding towards negative infinity (if
-     *  round_down), or towards positive infinity (if !round_down). This is a
-     *  version relying on __int128.
-     *
-     * The result must fit in an int64_t, and d must be strictly positive. */
+    { return xnuva::fee::Mul(a, b); }
     static inline int64_t Div(__int128 n, int32_t d, bool round_down) noexcept
-    {
-        Assume(d > 0);
-        // Compute the division.
-        int64_t quot = n / d;
-        int32_t mod = n % d;
-        // Correct result if the / operator above rounded in the wrong direction.
-        return quot + ((mod > 0) - (mod && round_down));
-    }
+    { Assume(d > 0); return xnuva::fee::Div(n, d, round_down); }
 #else
     static constexpr auto Mul = MulFallback;
     static constexpr auto Div = DivFallback;
