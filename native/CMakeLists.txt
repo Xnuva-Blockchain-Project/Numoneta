@@ -54,7 +54,7 @@ get_directory_property(precious_variables CACHE_VARIABLES)
 # Project / Package metadata
 #=============================
 include(cmake/XnuvaIdentity.cmake)
-xnuva_read_identity("${CMAKE_CURRENT_SOURCE_DIR}/localisation/identity/duprezo.json")
+xnuva_read_identity("${CMAKE_CURRENT_SOURCE_DIR}/localisation/identity/numoneta.json")
 set(CLIENT_NAME "${XNUVA_ID_application_name}")
 set(CLIENT_VERSION_MAJOR 0)
 set(CLIENT_VERSION_MINOR 1)
