@@ -204,5 +204,14 @@
     "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification pending",
     "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
     "POW_TRANSITION": "not adopted: shared legacy selector returns Scrypt, not historical SHA256d"
+  },
+  "pending_shared_upgrades": {
+    "POW_TRANSITION": {
+      "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Consensus-Transition",
+      "branch": "development/configurable-legacy-pow",
+      "revision": "bff377842c9765b12dd15da9230001726f92c9de",
+      "status": "central qualification submitted; not adopted or activated",
+      "compatibility": "Explicit historical algorithm, original Scrypt API preserved; seed schedule unchanged; no activation height approved."
+    }
   }
 }
