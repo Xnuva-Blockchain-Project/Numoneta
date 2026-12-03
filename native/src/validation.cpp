@@ -1844,6 +1844,11 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
+    if (consensusParams.numoneta_historical) {
+        if (nHeight < 0 || nHeight > 175168) return 0;
+        if (nHeight == 1) return 145000000LL * COIN;
+        return 100;
+    }
     // Xnuva genesis at height 0 has no subsidy. Reward-bearing
     // subsidy eras therefore begin with block 1.
     if (nHeight <= 0) {
@@ -3812,7 +3817,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& st
      * Post-genesis XNUV proof is enforced contextually with RandomX.
      */
     if (fCheckPOW &&
-        block.hashPrevBlock.IsNull() &&
+        (consensusParams.numoneta_historical || block.hashPrevBlock.IsNull()) &&
         !CheckProofOfWorkImpl(
             block.GetHash(),
             block.nBits,
@@ -3820,7 +3825,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, BlockValidationState& st
         return state.Invalid(
             BlockValidationResult::BLOCK_INVALID_HEADER,
             "high-hash",
-            "genesis proof of work failed");
+            "SHA256d proof of work failed");
     }
 
     return true;
@@ -4071,10 +4076,20 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
 
     // Check claimed target transition.
     const Consensus::Params& consensusParams = chainman.GetConsensus();
+    // This source candidate accepts no revival blocks. The authenticated tip
+    // is an explicit boundary; full ancestry and replay are still required.
+    if (consensusParams.numoneta_historical &&
+        (nHeight > 175168 || (nHeight == 175168 && block.GetHash() != uint256{"000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025"}))) {
+        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "numt-history-boundary", "historical boundary mismatch or revival disabled");
+    }
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
 
-    if (check_pow) {
+    if (check_pow && consensusParams.numoneta_historical) {
+        if (!CheckProofOfWorkImpl(block.GetHash(), block.nBits, consensusParams)) {
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "historical SHA256d proof of work failed");
+        }
+    } else if (check_pow) {
         try {
             const auto pow_result{
                 xnuva::ValidateProofOfWork(
