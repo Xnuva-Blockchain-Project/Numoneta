@@ -24,7 +24,7 @@ echo "Evidence directory: $work"
 printf '%s\n' "$revision" > "$work/source-commit.txt"
 sha256sum -- "$source" | tee "$work/archive-before.sha256"
 # Existing independent audit; no new implementation of header consensus.
-python3 "$root/profundus/network_reference/audit_blockfile.py" "$source" | tee "$work/archive-audit.log"
+python3 -B "$root/profundus/network_reference/audit_blockfile.py" "$source" | tee "$work/archive-audit.log"
 sha256sum -c "$work/archive-before.sha256"
 if [[ "$mode" == --preflight ]]; then
     echo "PASS: read-only archive preflight. No native build or replay performed."
