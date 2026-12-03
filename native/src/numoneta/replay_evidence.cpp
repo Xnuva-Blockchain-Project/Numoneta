@@ -42,11 +42,12 @@ bool ReportHistoricalReplay(ChainstateManager& chainman, bool genesis_only)
         for (const auto& [index, coin] : outputs) {
             if (index == UINT32_MAX || coin.IsSpent() || !MoneyRange(coin.out.nValue)) return false;
             if (coin.nHeight != first.nHeight || coin.fCoinBase != first.fCoinBase) return false;
-            if (coin.out.nValue > MAX_MONEY - total) return false;
+            const auto sum = xnuva::amount::CheckedAdd(total, coin.out.nValue, MAX_MONEY);
+            if (!sum) return false;
             const uint32_t position = index + 1;
             const uint64_t value = static_cast<uint64_t>(coin.out.nValue);
             writer << VARINT(position) << coin.out.scriptPubKey << VARINT(value);
-            total += coin.out.nValue;
+            total = *sum;
             ++count;
         }
         const uint32_t end{0};
