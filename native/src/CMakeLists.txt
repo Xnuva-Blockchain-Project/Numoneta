@@ -490,6 +490,20 @@ if(BUILD_FUZZ_BINARY)
   add_subdirectory(test/fuzz)
 endif()
 
+# Quantum Shield laboratory only. Reuse the pinned donor provider, protected
+# transaction, validation and key-envelope libraries. No live call sites.
+if(NUMONETA_QUANTUM_LAB)
+  if(ENABLE_WALLET OR DUPREZO_ENABLE_QUANTUMSHIELD)
+    message(FATAL_ERROR "Numoneta quantum lab requires wallet disabled and no donor test switch")
+  endif()
+  include("${PROJECT_SOURCE_DIR}/cmake/DuprezoQuantumShield.cmake")
+  add_executable(numoneta_quantum_contract EXCLUDE_FROM_ALL
+    test/numoneta_quantum_contract.cpp node/profundus_adapter.cpp)
+  target_link_libraries(numoneta_quantum_contract PRIVATE
+    core_interface bitcoin_common bitcoin_consensus bitcoin_util
+    profundus_wallet_keys OpenSSL::Crypto secp256k1 Boost::headers)
+endif()
+
 # NUMT-P05I: deliberately isolated native test; no daemon or wallet runtime.
 # EXCLUDE_FROM_ALL means it must be explicitly requested by the CI job.
 if(NUMONETA_COMPILE_ONLY)
