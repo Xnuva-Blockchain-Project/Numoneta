@@ -91,7 +91,7 @@
       "repository": "Xnuva-Blockchain-Project/Xnuva-Atomic-Amount-Arithmetic",
       "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
       "status": "native-adapter-qualified",
-      "qualification": "native delta passed 47141772848; additional P17 delta pending",
+      "qualification": "native deltas passed 47141772848 and 47154602392",
       "native_status": "Native range and checked transaction/replay amount arithmetic"
     },
     {
@@ -140,7 +140,7 @@
       "revision": "e78d15a0db30585363ff8e4363e07c20d72c1c45",
       "status": "candidate",
       "qualification": "native-review-required",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "Numoneta display manifest wired through inherited common identity schema; GUI still disabled"
     },
     {
       "id": "QUANTUMSHIELD",
@@ -196,7 +196,7 @@
     "RANDOMX": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated",
     "MINING": "pinned optional donor adapter; disabled",
     "RESILIENCE": "pinned optional donor adapter; disabled",
-    "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
+    "LOCALISATION": "Numoneta display manifest wired through inherited common identity schema; GUI still disabled",
     "QUANTUMSHIELD_REFERENCE": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus",
     "AMOUNT": "Native range and checked transaction/replay amount arithmetic",
     "FEE_RATIO": "native FeeFrac arithmetic adapter; delta qualification passed 47141772848",
