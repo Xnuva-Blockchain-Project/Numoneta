@@ -14,6 +14,10 @@
 inline bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const Consensus::Params& params, Consensus::BuriedDeployment dep, [[maybe_unused]] VersionBitsCache& versionbitscache)
 {
     assert(Consensus::ValidDeployment(dep));
+    if (params.numoneta_historical) {
+        if (dep == Consensus::DEPLOYMENT_CSV) return versionbitscache.IsActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_NUMT_LEGACY_CSV);
+        if (dep == Consensus::DEPLOYMENT_SEGWIT) return versionbitscache.IsActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_NUMT_LEGACY_SEGWIT);
+    }
     return (pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1) >= params.DeploymentHeight(dep);
 }
 
@@ -27,7 +31,7 @@ inline bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const Consensus
 inline bool DeploymentActiveAt(const CBlockIndex& index, const Consensus::Params& params, Consensus::BuriedDeployment dep, [[maybe_unused]] VersionBitsCache& versionbitscache)
 {
     assert(Consensus::ValidDeployment(dep));
-    return index.nHeight >= params.DeploymentHeight(dep);
+    return DeploymentActiveAfter(index.pprev, params, dep, versionbitscache);
 }
 
 inline bool DeploymentActiveAt(const CBlockIndex& index, const Consensus::Params& params, Consensus::DeploymentPos dep, VersionBitsCache& versionbitscache)
@@ -40,6 +44,7 @@ inline bool DeploymentActiveAt(const CBlockIndex& index, const Consensus::Params
 inline bool DeploymentEnabled(const Consensus::Params& params, Consensus::BuriedDeployment dep)
 {
     assert(Consensus::ValidDeployment(dep));
+    if (params.numoneta_historical && (dep == Consensus::DEPLOYMENT_CSV || dep == Consensus::DEPLOYMENT_SEGWIT)) return true;
     return params.DeploymentHeight(dep) != std::numeric_limits<int>::max();
 }
 
