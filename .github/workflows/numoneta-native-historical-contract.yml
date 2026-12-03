@@ -1,0 +1,36 @@
+name: Numoneta native historical contract
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - 'native/src/test/numoneta_historical_contract.cpp'
+      - 'native/src/CMakeLists.txt'
+      - '.github/workflows/numoneta-native-historical-contract.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - run: |
+          cmake -S native -B /tmp/numt-contract -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          for flag in BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-contract/CMakeCache.txt
+          done
+          cmake --build /tmp/numt-contract --target numoneta_historical_contract -j2
+      - name: Execute in isolated network namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="$(find /tmp/numt-contract -type f -name numoneta_historical_contract -perm -u+x)"
+          test -n "$binary"
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$binary"
+          echo "PASS: isolated native contract; no node runtime"
