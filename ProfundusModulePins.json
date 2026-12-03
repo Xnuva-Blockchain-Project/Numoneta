@@ -21,7 +21,9 @@
   "historical_source": {
     "repository": "Xnuva-Blockchain-Project/AMLToken-Revival",
     "revision": "8b821d120b6331cb9ac83c764863e032f567b776",
-    "status": "documented exact reconstruction revision not accessible via connector; recover clean source and verify licence before import"
+    "status": "exact clean local source verified; MIT upstream observed; six-commit delta inventory reviewed; full content review and reference push pending",
+    "tree": "895a0a87a722781f957788d9ed46f0b203ecb77f",
+    "reference_branch": "reference/numoneta-historical-8b821d1"
   },
   "vendor": {
     "xnuva_revision": "853a3171ece198f60b5125a16dca83d68a8f53c3",
