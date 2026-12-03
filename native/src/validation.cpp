@@ -6,6 +6,7 @@
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
 #include <validation.h>
+#include <numoneta/historical.hpp>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -1845,9 +1846,8 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
     if (consensusParams.numoneta_historical) {
-        if (nHeight < 0 || nHeight > 175168) return 0;
-        if (nHeight == 1) return 145000000LL * COIN;
-        return 100;
+        if (numoneta::historical::Classify(nHeight) != numoneta::historical::Era::Historical) return 0;
+        return numoneta::historical::LegacySubsidy(nHeight).value_or(0);
     }
     // Xnuva genesis at height 0 has no subsidy. Reward-bearing
     // subsidy eras therefore begin with block 1.
@@ -4086,7 +4086,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     // This source candidate accepts no revival blocks. The authenticated tip
     // is an explicit boundary; full ancestry and replay are still required.
     if (consensusParams.numoneta_historical &&
-        (nHeight > 175168 || (nHeight == 175168 && block.GetHash() != uint256{"000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025"}))) {
+        (nHeight > numoneta::historical::TIP_HEIGHT || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "numt-history-boundary", "historical boundary mismatch or revival disabled");
     }
     if (block.nBits != GetNextWorkRequired(pindexPrev, &block, consensusParams))
