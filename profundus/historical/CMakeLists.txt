@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(NumonetaHistoricalReference LANGUAGES CXX)
+enable_testing()
+add_executable(numt_historical_reference tests/reference.cpp)
+target_compile_features(numt_historical_reference PRIVATE cxx_std_20)
+target_include_directories(numt_historical_reference PRIVATE include)
+add_test(NAME numt.historical_reference COMMAND numt_historical_reference)
