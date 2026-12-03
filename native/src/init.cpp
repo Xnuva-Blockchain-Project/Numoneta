@@ -889,7 +889,11 @@ bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
     if (!Params().GetConsensus().numoneta_historical ||
         args.GetBoolArg("-networkactive", true) || args.GetBoolArg("-server", true) ||
         args.GetBoolArg("-listen", true) || !args.GetBoolArg("-stopafterblockimport", false) ||
+#if defined(NUMONETA_REPLAY_ARCHIVE)
+        args.GetArgs("-loadblock").size() > 1) {
+#else
         !args.GetArgs("-loadblock").empty()) {
+#endif
         return InitError(Untranslated("Numoneta genesis-only smoke interlock refused startup."));
     }
 #else
@@ -2044,7 +2048,7 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         ImportBlocks(chainman, vImportFiles);
 #if defined(NUMONETA_REPLAY_LINK_ONLY)
         // Only reachable after a future separately reviewed runtime unlock.
-        if (!numoneta::ReportHistoricalReplay(chainman)) node.exit_status = EXIT_FAILURE;
+        if (!numoneta::ReportHistoricalReplay(chainman, args.GetArgs("-loadblock").empty())) node.exit_status = EXIT_FAILURE;
 #endif
         WITH_LOCK(::cs_main, chainman.UpdateIBDStatus());
         if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {
