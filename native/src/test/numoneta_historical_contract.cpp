@@ -11,6 +11,7 @@
 #include <pow.h>
 #include <numoneta/pow_policy.h>
 #include <numoneta/forward_policy.h>
+#include <numoneta/forward_header.h>
 #include <numoneta/eligibility_policy.h>
 #include <xnuva/randomx_context.h>
 #include <primitives/block.h>
@@ -202,6 +203,69 @@ int main()
         const auto old_only = Allocate(std::vector<Value>{{500,0}, {400,0}, {50,0}},
             std::vector<Amount>{900});
         Require(old_only && (*old_only)[0].eligible == 0, "ineligible value laundering");
+        // Forward header fixtures use native indices and the same shared engine.
+        // These deliberately easy settings are NOT mainnet parameters.
+        using ProofResult = xnuva::PoWValidationResult;
+        const HeaderPolicy lab{{uint256{"7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"},
+            0x207fffff, 60, 3600}, 2};
+        constexpr uint256 boundary_id{numoneta::historical::TIP};
+        CBlockIndex boundary;
+        boundary.nHeight = 175168;
+        boundary.nTime = 1000;
+        boundary.phashBlock = &boundary_id;
+        const auto initial = ResolveForwardHeader(&boundary, lab);
+        Require(initial && initial->bits == lab.difficulty.initial_bits &&
+            initial->seed.height == 175168 && initial->seed.block_id == boundary_id,
+            "first revival contextual target and seed");
+        CBlockHeader candidate{};
+        candidate.hashPrevBlock = boundary_id;
+        candidate.nVersion = 1;
+        candidate.nTime = 1060;
+        candidate.nBits = initial->bits;
+        xnuva::RandomXLightContextCache forward_cache{1};
+        const auto ctx = forward_cache.Get(initial->seed);
+        const auto target = DeriveTarget(candidate.nBits, lab.difficulty.pow_limit);
+        Require(target.has_value(), "fixture target");
+        bool found = false;
+        for (uint32_t nonce = 0; nonce < 128; ++nonce) {
+            candidate.nNonce = nonce;
+            if (UintToArith256(ctx->HashHeader(candidate)) <= *target) {
+                found = true;
+                break;
+            }
+        }
+        Require(found, "bounded isolated fixture mining");
+        Require(CheckForwardHeader(candidate, &boundary, params, lab, forward_cache) ==
+            ProofResult::VALID, "native forward proof");
+        Require(xnuva::ValidateProofOfWork(candidate, &boundary, params, forward_cache) ==
+            ProofResult::INVALID, "historical runtime still locked");
+        auto wrong = candidate;
+        wrong.hashPrevBlock = uint256{7};
+        Require(CheckForwardHeader(wrong, &boundary, params, lab, forward_cache) ==
+            ProofResult::INVALID, "wrong parent accepted");
+        wrong = candidate; wrong.nBits = 0x207ffffe;
+        Require(CheckForwardHeader(wrong, &boundary, params, lab, forward_cache) ==
+            ProofResult::INVALID, "wrong target accepted");
+        const uint256 first_id = candidate.GetHash();
+        CBlockIndex first;
+        first.nHeight = 175169; first.nTime = 1060;
+        first.nBits = candidate.nBits; first.pprev = &boundary; first.phashBlock = &first_id;
+        const auto second = ResolveForwardHeader(&first, lab);
+        Require(second && second->bits == candidate.nBits &&
+            second->seed.block_id == boundary_id, "first revival ASERT anchor");
+        const uint256 next_id{9};
+        CBlockIndex next;
+        next.nHeight = 175170; next.nTime = 1120; next.nBits = candidate.nBits;
+        next.pprev = &first; next.phashBlock = &next_id;
+        const auto rollover = ResolveForwardHeader(&next, lab);
+        Require(rollover && rollover->seed.height == 175170 &&
+            rollover->seed.block_id == next_id, "branch-local seed rollover");
+        const uint256 fork_id{10};
+        next.phashBlock = &fork_id;
+        const auto fork = ResolveForwardHeader(&next, lab);
+        Require(fork && fork->seed.block_id == fork_id, "competing seed branch");
+        boundary.phashBlock = &fork_id;
+        Require(!ResolveForwardHeader(&next, lab), "wrong historical boundary");
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
