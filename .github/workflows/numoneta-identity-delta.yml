@@ -1,0 +1,27 @@
+name: Numoneta identity delta
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-identity-delta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Build existing contract with distinct native identity
+        run: |
+          cmake -S native -B /tmp/numt-identity -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          cmake --build /tmp/numt-identity --target numoneta_historical_contract -j2
+      - name: Verify native identity and historical invariants
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-identity/bin/numoneta_historical_contract
