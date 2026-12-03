@@ -512,7 +512,7 @@ if(NUMONETA_COMPILE_ONLY)
     versionbits.cpp
   )
   target_link_libraries(numoneta_historical_contract PRIVATE
-    core_interface xnuva_randomx bitcoin_common bitcoin_consensus bitcoin_util Boost::headers
+    core_interface xnuva_randomx bitcoin_common bitcoin_consensus bitcoin_util bitcoin_clientversion Boost::headers
   )
 endif()
 
