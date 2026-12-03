@@ -1,0 +1,48 @@
+name: Numoneta native compile-only qualification
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - 'native/**'
+      - '.github/workflows/numoneta-native-compile-only.yml'
+permissions:
+  contents: read
+jobs:
+  changed-units:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Verify default configuration denial
+        shell: bash
+        run: |
+          set -euo pipefail
+          if cmake -S native -B /tmp/numt-denied > /tmp/numt-denied.log 2>&1; then
+            echo "Unexpected unrestricted configuration"; exit 1
+          fi
+          grep -F 'use NUMONETA_COMPILE_ONLY' /tmp/numt-denied.log
+      - name: Configure object-only qualification
+        run: |
+          cmake -S native -B /tmp/numt-objects -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          for flag in BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
+            grep -Fx "$flag:BOOL=OFF" /tmp/numt-objects/CMakeCache.txt
+          done
+      - name: Compile affected native translation units only
+        run: |
+          ninja -C /tmp/numt-objects -j2 \
+            src/CMakeFiles/bitcoin_common.dir/kernel/chainparams.cpp.o \
+            src/CMakeFiles/bitcoin_common.dir/pow.cpp.o \
+            src/CMakeFiles/bitcoin_common.dir/deploymentinfo.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/deploymentstatus.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/versionbits.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/validation.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/consensus/tx_verify.cpp.o \
+            src/CMakeFiles/bitcoin_node.dir/init.cpp.o \
+            src/CMakeFiles/xnuva_randomx.dir/xnuva/pow_validation.cpp.o
+          echo "PASS: targeted native compilation only; no node execution"
