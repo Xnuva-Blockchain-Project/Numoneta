@@ -4,6 +4,9 @@
 
 #include <arith_uint256.h>
 #include <consensus/amount_arithmetic.h>
+#include <consensus/params.h>
+#include <primitives/transaction.h>
+#include <algorithm>
 #include <numoneta/policy.hpp>
 #include <numoneta/pow_policy.h>
 #include <pow.h>
@@ -74,6 +77,64 @@ inline constexpr std::optional<OrdinaryReward> OrdinarySubsidy(
         issued, scheduled_subsidy, profundus::ORDINARY_CAP);
     if (!next) return std::nullopt;
     return OrdinaryReward{*split, *next};
+}
+// Reuse the core's existing integer halving mechanism, anchored at the
+// fixed revival height. A height-derived scheduled allowance is an upper
+// bound, not circulating supply. Underclaimed subsidies never replenish it;
+// a branch reorg derives the same ceiling from the replacement height.
+inline constexpr std::optional<OrdinaryReward> ScheduledOrdinarySubsidy(
+    int height, profundus::Amount initial_subsidy, uint32_t interval)
+{
+    using namespace profundus;
+    if (height < RANDOMX_ACTIVATION_HEIGHT || !interval ||
+        initial_subsidy <= 0 || initial_subsidy > FUTURE) return std::nullopt;
+    int64_t prior = int64_t{height} - RANDOMX_ACTIVATION_HEIGHT;
+    Amount allowance = FUTURE;
+    Amount rate = initial_subsidy;
+    while (prior > 0 && rate > 0 && allowance > 0) {
+        const auto blocks = std::min<int64_t>(prior, interval);
+        if (rate > allowance / blocks) {
+            allowance = 0;
+            break;
+        }
+        allowance -= rate * blocks;
+        prior -= blocks;
+        if (blocks == interval) rate >>= 1;
+    }
+    const Amount subsidy = std::min(rate, allowance);
+    return OrdinarySubsidy(height, ORDINARY_CAP - allowance, subsidy);
+}
+
+inline std::optional<CScript> DevelopmentScript(const Consensus::Params& params)
+{
+    // Require explicit spendable-script configuration. No default address,
+    // placeholder payout, fee levy or discretionary mint path.
+    const auto& bytes = params.numoneta_development_script;
+    if (bytes.empty() || bytes.size() > MAX_SCRIPT_SIZE) return std::nullopt;
+    CScript script(bytes.begin(), bytes.end());
+    if (script.IsUnspendable()) return std::nullopt;
+    return script;
+}
+
+inline std::optional<OrdinaryReward> ForwardReward(int height, const Consensus::Params& params)
+{
+    if (!params.numoneta_historical || !params.numoneta_forward ||
+        !DevelopmentScript(params)) return std::nullopt;
+    return ScheduledOrdinarySubsidy(height, params.numoneta_initial_subsidy,
+        params.numoneta_subsidy_interval);
+}
+
+// Called by ConnectBlock as well as the existing contract. Index 1 is the
+// designated development output when nonzero. Extra outputs may claim only
+// the remaining subsidy/fees under the ordinary native coinbase total check.
+inline bool CheckDevelopmentPayout(const CTransaction& coinbase,
+    const OrdinaryReward& reward, const CScript& recipient)
+{
+    if (!coinbase.IsCoinBase()) return false;
+    if (reward.split.development == 0) return true;
+    return coinbase.vout.size() >= 2 &&
+        coinbase.vout[1].nValue == reward.split.development &&
+        coinbase.vout[1].scriptPubKey == recipient;
 }
 static_assert(!profundus::MAINNET_ACTIVATION);
 } // namespace numoneta::candidate
