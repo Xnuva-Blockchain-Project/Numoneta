@@ -233,12 +233,12 @@ int main()
             "native presync target");
         Require(!PermittedDifficultyTransition(params, 175169, boundary.nBits, candidate.nBits),
             "locked presync");
-        const auto seed = xnuva::ResolveRandomXSeed(&boundary);
-        Require(seed && seed->height == 174080 && seed->block_id == seed_id, "existing lagged seed");
+        const auto forward_seed = xnuva::ResolveRandomXSeed(&boundary);
+        Require(forward_seed && forward_seed->height == 174080 && forward_seed->block_id == seed_id, "existing lagged seed");
         xnuva::RandomXSequentialSeedTracker tracker{boundary};
-        Require(tracker.SeedForNext() == seed, "existing sequential seed agrees");
+        Require(tracker.SeedForNext() == forward_seed, "existing sequential seed agrees");
         xnuva::RandomXLightContextCache forward_cache{1};
-        const auto ctx = forward_cache.Get(*seed);
+        const auto ctx = forward_cache.Get(*forward_seed);
         const auto target = DeriveTarget(candidate.nBits, lab.numoneta_forward_pow_limit);
         Require(target.has_value(), "fixture target");
         bool found = false;
