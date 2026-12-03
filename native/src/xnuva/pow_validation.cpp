@@ -21,7 +21,7 @@ PoWValidationResult ValidateProofOfWork(
      * SHA256d proof check byte-for-byte in meaning while block identity
      * remains CBlockHeader::GetHash().
      */
-    if (pindex_prev == nullptr) {
+    if (params.numoneta_historical || pindex_prev == nullptr) {
         return CheckProofOfWorkImpl(
                    header.GetHash(),
                    header.nBits,
