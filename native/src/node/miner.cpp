@@ -21,6 +21,7 @@
 #include <policy/feerate.h>
 #include <policy/policy.h>
 #include <pow.h>
+#include <numoneta/forward_policy.h>
 #include <primitives/transaction.h>
 #include <util/moneystr.h>
 #include <util/signalinterrupt.h>
@@ -180,6 +181,20 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     const CAmount block_reward{nFees + GetBlockSubsidy(nHeight, chainparams.GetConsensus())};
     coinbaseTx.vout[0].nValue = block_reward;
     coinbase_tx.block_reward_remaining = block_reward;
+    if (chainparams.GetConsensus().numoneta_historical &&
+        nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        const auto& params = chainparams.GetConsensus();
+        const auto reward = numoneta::candidate::ForwardReward(nHeight, params);
+        const auto recipient = numoneta::candidate::DevelopmentScript(params);
+        if (!reward || !recipient)
+            throw std::runtime_error("Numoneta forward monetary parameters not configured");
+        if (reward->split.development > 0) {
+            coinbaseTx.vout[0].nValue -= reward->split.development;
+            coinbase_tx.block_reward_remaining -= reward->split.development;
+            coinbaseTx.vout.emplace_back(reward->split.development, *recipient);
+            coinbase_tx.required_outputs.push_back(coinbaseTx.vout.back());
+        }
+    }
 
     // Start the coinbase scriptSig with the block height as required by BIP34.
     // Mining clients are expected to append extra data to this prefix, so
