@@ -172,15 +172,15 @@
       "revision": "a9908110a2807980ac5326bd1c84efa04b6fe593",
       "status": "candidate",
       "qualification": "foundation-review-required",
-      "native_status": "inventory only; adoption pending"
+      "native_status": "shared engine foundation only; Numoneta-specific value eligibility candidate uses existing policy; no hybrid activation"
     },
     {
       "id": "HRR",
       "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
-      "revision": "f89060f927bd0e1ec830ef8d9412c41b043cd34b",
+      "revision": "20c395565b85f3666912bfb8c11d1264c3474647",
       "status": "candidate",
-      "qualification": "standalone-contract",
-      "native_status": "inventory only; adoption pending"
+      "qualification": "central candidate passed 47151500694 and 47151499735",
+      "native_status": "pinned accounting preview for selective eligibility candidate; native delta pending"
     }
   ],
   "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
@@ -204,15 +204,9 @@
     "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848",
     "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
     "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
-    "RETARGET": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected"
+    "RETARGET": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected",
+    "HRR": "pinned accounting preview for selective eligibility candidate; native delta pending",
+    "POS": "shared engine foundation only; Numoneta-specific value eligibility candidate uses existing policy; no hybrid activation"
   },
-  "pending_shared_upgrades": {
-    "HRR": {
-      "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
-      "branch": "development/hrr-entitlement-accounting",
-      "revision": "20c395565b85f3666912bfb8c11d1264c3474647",
-      "status": "central candidate accounting qualification submitted; native pin unchanged",
-      "limits": "No evidence authentication, ownership validation, entitlement reconciliation, production issuance or staking eligibility implemented"
-    }
-  }
+  "pending_shared_upgrades": {}
 }
