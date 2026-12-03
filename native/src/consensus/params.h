@@ -83,6 +83,8 @@ struct BIP9Deployment {
  */
 struct Params {
     uint256 hashGenesisBlock;
+    // Historical Numoneta mainnet reference; revival remains disabled.
+    bool numoneta_historical{false};
     int nSubsidyHalvingInterval;
     /**
      * Hashes of blocks that
