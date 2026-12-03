@@ -1,0 +1,9 @@
+# NUMT-P10 — Shared transition and final release gate
+
+GitHub qualification is engineering evidence, never production approval. The operator confirmed on 3 December 2026 that Numoneta Profundus must not be released until T620 final qualification passes. Defer full historical archive replay and comprehensive regression to that host when available; do not interrupt the Aurzola campaign.
+
+The shared PoW transition repository has a separate development/configurable-legacy-pow candidate at bff377842c9765b12dd15da9230001726f92c9de. It adds an explicit SHA256d or Scrypt legacy algorithm, preserves the old three-argument Scrypt API and enum values, and adds compile-time cases to the existing central contract. No new seed algorithm or hashing implementation. The existing pinned revision stays unchanged until central qualification and native compatibility review. Illustrative heights in tests are not approved activation parameters.
+
+The current Numoneta native runtime remains historical-only and post-boundary continuation is prohibited. Forward RandomX activation requires approved height, difficulty, seed schedule and full native integration. The 555M/255M/300M policy remains inactive; ordinary emission schedule, development recipient governance and rounding, and staking rules require resolution. HRR and Quantum Shield activation require their respective native implementation and qualification.
+
+Final gate: exact historical replay and UTXO reconciliation, comprehensive native regression, independent real-network block acceptance and wallet accounting, treasury integration where applicable, restart/recovery, 24–48-hour sustained operation on T620, and explicit operator release approval. No publishing or production activation before these gates. Reuse identical shared evidence, and qualify only actual changes and integration differences during GitHub development.
