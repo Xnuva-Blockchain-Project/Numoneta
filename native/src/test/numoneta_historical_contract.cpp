@@ -266,6 +266,41 @@ int main()
         Require(GetNextWorkRequired(&branch.back(), &candidate, lab) == 0, "wrong boundary target");
         Require(xnuva::ValidateProofOfWork(candidate, &boundary, lab, forward_cache) ==
             ProofResult::INVALID, "wrong boundary proof");
+        // Exercise the same cap/payout helpers consumed by ConnectBlock and BlockAssembler.
+        Require(!ForwardReward(175169, params), "production monetary settings locked");
+        auto monetary = params;
+        monetary.numoneta_forward = true;
+        monetary.numoneta_initial_subsidy = 1000;
+        monetary.numoneta_subsidy_interval = 2;
+        Require(!ForwardReward(175169, monetary), "missing developer recipient");
+        monetary.numoneta_development_script = {0x51}; // synthetic OP_TRUE; never mainnet
+        const auto first_reward = ForwardReward(175169, monetary);
+        Require(first_reward && first_reward->split.public_reward == 950 &&
+            first_reward->split.development == 50, "native development split");
+        const auto half_reward = ForwardReward(175171, monetary);
+        Require(half_reward && half_reward->split.public_reward == 475 &&
+            half_reward->cumulative_ordinary == HISTORICAL + 2500, "native halving accounting");
+        const auto capped = ScheduledOrdinarySubsidy(175170, FUTURE - 1, 2);
+        Require(capped && capped->split.public_reward == 1 &&
+            capped->cumulative_ordinary == ORDINARY_CAP, "last partial ordinary subsidy");
+        const auto exhausted = ScheduledOrdinarySubsidy(175171, FUTURE - 1, 2);
+        Require(exhausted && exhausted->split.public_reward == 0 &&
+            exhausted->split.development == 0, "no reserve leakage or tail");
+        Require(!ScheduledOrdinarySubsidy(175169, 1000, 0), "invalid interval");
+        CMutableTransaction cb;
+        cb.vin.resize(1);
+        cb.vin[0].prevout.SetNull();
+        cb.vout.emplace_back(950, CScript() << OP_TRUE);
+        const auto recipient = DevelopmentScript(monetary);
+        Require(recipient && !CheckDevelopmentPayout(CTransaction(cb), *first_reward, *recipient),
+            "missing payout refused");
+        cb.vout.emplace_back(50, *recipient);
+        Require(CheckDevelopmentPayout(CTransaction(cb), *first_reward, *recipient), "exact payout");
+        cb.vout[1].nValue = 49;
+        Require(!CheckDevelopmentPayout(CTransaction(cb), *first_reward, *recipient), "short payout refused");
+        cb.vout[1].nValue = 50;
+        cb.vout[1].scriptPubKey = CScript() << OP_FALSE;
+        Require(!CheckDevelopmentPayout(CTransaction(cb), *first_reward, *recipient), "wrong recipient refused");
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
