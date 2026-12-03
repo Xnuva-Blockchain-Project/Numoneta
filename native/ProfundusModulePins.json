@@ -1,12 +1,29 @@
 {
   "schema": 1,
-  "scope": "Duprezo Profundus development candidates; no production activation",
-  "denzuve_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
-  "randomx_exception": {
-    "denzuve_revision": "908a466710c252cc7f19563018d0924f24658d5c",
-    "reason": "Diverged API: lacks LightMode, ResourceError, worker-indexed light hash and existing parent randomx target reuse. Retain Duprezo compatible pin; reconcile both shared branches before any future upgrade.",
-    "resolution": "Unified shared engine centrally qualified: light worker, full-memory, cancellation and parent target compatibility. Native test-only adoption first.",
-    "unified_revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da"
+  "scope": "Numoneta native Profundus pinned engineering inventory; no revival activation",
+  "reference": {
+    "repository": "Xnuva-Blockchain-Project/Duprezo",
+    "revision": "7358da42794374684bad291db1dd463d40720d97",
+    "path": "ProfundusModulePins.json"
+  },
+  "core_candidates": [
+    {
+      "repository": "Xnuva-Blockchain-Project/Aurzola",
+      "revision": "3695833ca2507d546994631bd2db9a7ad47024af",
+      "path": "aurzola-core"
+    },
+    {
+      "repository": "Xnuva-Blockchain-Project/Duprezo",
+      "revision": "7358da42794374684bad291db1dd463d40720d97",
+      "path": "."
+    }
+  ],
+  "historical_source": {
+    "repository": "Xnuva-Blockchain-Project/AMLToken-Revival",
+    "revision": "8b821d120b6331cb9ac83c764863e032f567b776",
+    "status": "published and exact commit verified remotely; source chainparams.cpp and pow.cpp accessible; native compatibility pending",
+    "tree": "895a0a87a722781f957788d9ed46f0b203ecb77f",
+    "reference_branch": "reference/numoneta-historical-8b821d1"
   },
   "vendor": {
     "xnuva_revision": "853a3171ece198f60b5125a16dca83d68a8f53c3",
@@ -17,79 +34,169 @@
       "id": "RANDOMX",
       "repository": "Xnuva-Blockchain-Project/Xnuva-RandomX-Engine",
       "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
-      "status": "central-qualified-native-adoption-pending"
+      "status": "central-qualified-native-adoption-pending",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "MINING",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Mining-Module",
       "revision": "57fbf4ad24149f08f6ff51f7052c195653aabc1f",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "RESILIENCE",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Resilience",
       "revision": "082379b78a55634a85a5eb6d497cd4ed78207a97",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "POW_TRANSITION",
       "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Consensus-Transition",
       "revision": "90a7e24085f518e76ca8c81a8f03dd4260b9423c",
-      "status": "review-only-existing-randomx"
+      "status": "review-only-existing-randomx",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
+    },
+    {
+      "id": "SEED_TRACKER",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Contextual-Seed-Tracker",
+      "revision": "354fa5a52b104c15d285661640e40156843299df",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inventory only; adoption pending"
     },
     {
       "id": "RETARGET",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Retarget-Arithmetic",
       "revision": "ff8eb84d0fd20b530e46a3ba3daa6b3e355231de",
-      "status": "review-only-native-asert"
+      "status": "review-only-native-asert",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "TARGET_WORK",
       "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Target-Chainwork",
       "revision": "c3b95fd4b83ca7753548ba9e4d702ae5d28c3cf2",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "AMOUNT",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Atomic-Amount-Arithmetic",
       "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "FEE_RATIO",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Fee-Ratio-Arithmetic",
       "revision": "92035486797f1a3a95850db610d45663dc877ee2",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "ANCESTRY",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Blockchain-Ancestry",
       "revision": "29d6f59c9948460068421066cd9802359dd5e3d3",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "TX_STRUCTURE",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Transaction-Structure",
       "revision": "ffe41e3f192659cba361d9f80c8d5b73f87d85f8",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "MERKLE",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Merkle-Commitment",
       "revision": "1ca06017b4e6773e5cd6be22668e4781c8d82c14",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "QUANTUMSHIELD_REFERENCE",
       "repository": "Xnuva-Blockchain-Project/Aurzola",
       "revision": "ce208f007423e7e5b3361796c6b9f96e65bb29df",
-      "status": "temporary-reference-only"
+      "status": "temporary-reference-only",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
     },
     {
       "id": "LOCALISATION",
       "repository": "Xnuva-Blockchain-Project/Localisation",
       "revision": "e78d15a0db30585363ff8e4363e07c20d72c1c45",
-      "status": "candidate"
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
+    },
+    {
+      "id": "QUANTUMSHIELD",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-QuantumShield",
+      "revision": "d35783e57c727fc134aa42080a53d6f47d977ff5",
+      "status": "candidate",
+      "qualification": "review-required",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "MIGRATION",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Migration-Module",
+      "revision": "514632afaf20a43df73faac3070d33503556d229",
+      "status": "candidate",
+      "qualification": "foundation-only",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "BINARY_BUILDER",
+      "repository": "Xnuva-Blockchain-Project/Binary-Builder",
+      "revision": "e1db67fc36094f55e3f7941e804761ffd4d6d4a9",
+      "status": "candidate",
+      "qualification": "review-required",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "POS",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Proof-of-Stake-Engine",
+      "revision": "a9908110a2807980ac5326bd1c84efa04b6fe593",
+      "status": "candidate",
+      "qualification": "foundation-review-required",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "HRR",
+      "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
+      "revision": "f89060f927bd0e1ec830ef8d9412c41b043cd34b",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inventory only; adoption pending"
     }
-  ]
+  ],
+  "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
+  "randomx_exception": {
+    "denzuve_revision": "908a466710c252cc7f19563018d0924f24658d5c",
+    "reason": "Diverged API: lacks LightMode, ResourceError, worker-indexed light hash and existing parent randomx target reuse. Retain Duprezo compatible pin; reconcile both shared branches before any future upgrade.",
+    "resolution": "Unified shared engine centrally qualified: light worker, full-memory, cancellation and parent target compatibility. Native test-only adoption first.",
+    "unified_revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da"
+  },
+  "native_integration": {
+    "ANCESTRY": "existing native header consumer",
+    "TARGET_WORK": "existing native header consumer",
+    "RANDOMX": "pinned optional donor adapter; not historical PoW",
+    "MINING": "pinned optional donor adapter; disabled",
+    "RESILIENCE": "pinned optional donor adapter; disabled",
+    "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
+    "QUANTUMSHIELD_REFERENCE": "reference only; not a second production module"
+  }
 }
