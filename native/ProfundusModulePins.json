@@ -36,7 +36,7 @@
       "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
       "status": "central-qualified-native-adoption-pending",
       "qualification": "native-review-required",
-      "native_status": "shared LightHasher through existing native validation and mining context adapters; delta qualification pending"
+      "native_status": "shared native validation and mining context adapters qualified 47147186946"
     },
     {
       "id": "MINING",
@@ -76,7 +76,7 @@
       "revision": "ff8eb84d0fd20b530e46a3ba3daa6b3e355231de",
       "status": "review-only-native-asert",
       "qualification": "native-review-required",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected"
     },
     {
       "id": "TARGET_WORK",
@@ -193,7 +193,7 @@
   "native_integration": {
     "ANCESTRY": "existing native header consumer",
     "TARGET_WORK": "existing native header consumer",
-    "RANDOMX": "shared LightHasher through existing native validation and mining context adapters; delta qualification pending",
+    "RANDOMX": "shared native validation and mining context adapters qualified 47147186946",
     "MINING": "pinned optional donor adapter; disabled",
     "RESILIENCE": "pinned optional donor adapter; disabled",
     "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
@@ -203,7 +203,8 @@
     "TX_STRUCTURE": "native transaction output and duplicate input adapter; delta qualification passed 47141772848",
     "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848",
     "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
-    "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked"
+    "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
+    "RETARGET": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected"
   },
   "pending_shared_upgrades": {}
 }
