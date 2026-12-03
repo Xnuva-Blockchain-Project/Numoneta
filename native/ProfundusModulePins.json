@@ -36,7 +36,7 @@
       "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
       "status": "central-qualified-native-adoption-pending",
       "qualification": "native-review-required",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "shared LightHasher through existing native validation and mining context adapters; delta qualification pending"
     },
     {
       "id": "MINING",
@@ -60,7 +60,7 @@
       "revision": "bff377842c9765b12dd15da9230001726f92c9de",
       "status": "central-qualified-native-adapter-candidate",
       "qualification": "central-contract-passed-47144865517",
-      "native_status": "native selector integration pending delta qualification; revival locked"
+      "native_status": "native fixed boundary selection qualified 47145520771; revival locked"
     },
     {
       "id": "SEED_TRACKER",
@@ -193,7 +193,7 @@
   "native_integration": {
     "ANCESTRY": "existing native header consumer",
     "TARGET_WORK": "existing native header consumer",
-    "RANDOMX": "pinned optional donor adapter; not historical PoW",
+    "RANDOMX": "shared LightHasher through existing native validation and mining context adapters; delta qualification pending",
     "MINING": "pinned optional donor adapter; disabled",
     "RESILIENCE": "pinned optional donor adapter; disabled",
     "LOCALISATION": "pinned optional GUI consumer; disabled in replay",
@@ -203,7 +203,7 @@
     "TX_STRUCTURE": "native transaction output and duplicate input adapter; delta qualification passed 47141772848",
     "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848",
     "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
-    "POW_TRANSITION": "native selector integration pending delta qualification; revival locked"
+    "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked"
   },
   "pending_shared_upgrades": {}
 }
