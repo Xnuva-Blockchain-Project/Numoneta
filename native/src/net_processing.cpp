@@ -61,6 +61,7 @@
 #include <util/time.h>
 #include <util/trace.h>
 #include <validation.h>
+#include <pow.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 #include <xnuva/randomx_seed_tracker.h>
@@ -2692,6 +2693,17 @@ XnuvaHeaderSequencePoWResult ValidateXnuvaHeaderSequencePoW(
     const Consensus::Params& consensus_params,
     xnuva::RandomXLightContextCache& contexts)
 {
+    // Historical header presync must not depend on RandomX seed resolution.
+    // Continuity, exact difficulty and the adopted boundary are checked by
+    // the existing presync/contextual header-validation paths.
+    if (consensus_params.numoneta_historical) {
+        for (const auto& header : headers) {
+            if (!CheckProofOfWorkImpl(header.GetHash(), header.nBits, consensus_params)) {
+                return XnuvaHeaderSequencePoWResult::INVALID;
+            }
+        }
+        return XnuvaHeaderSequencePoWResult::VALID;
+    }
     for (const CBlockHeader& header : headers) {
         const auto seed{tracker.SeedForNext()};
 
