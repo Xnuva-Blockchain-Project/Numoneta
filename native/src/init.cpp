@@ -881,6 +881,9 @@ std::set<BlockFilterType> g_enabled_filter_types;
 
 bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
 {
+    // Independent runtime interlock while the historical integration is incomplete.
+    return InitError(Untranslated("Numoneta native integration: node startup disabled pending historical replay qualification."));
+
     // ********************************************************* Step 1: setup
 #ifdef _MSC_VER
     // Turn off Microsoft heap dump noise
