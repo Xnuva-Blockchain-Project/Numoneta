@@ -9,6 +9,7 @@
 #include <uint256.h>
 #include <validation.h>
 #include <xnuva/chain_identity_security.h>
+#include <numoneta/historical.hpp>
 
 #include <stdexcept>
 #include <vector>
@@ -29,6 +30,26 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
     static_assert(HasQualifiedChainIdentity());
     AssertLockHeld(::cs_main);
 
+    if (chainman.GetConsensus().numoneta_historical) {
+        // Replace donor fingerprints with Numoneta's authenticated boundary.
+        // Monetary/block-production integration must be complete before
+        // mainnet mining is enabled. Do not remove this release interlock.
+        if (!chainman.GetConsensus().numoneta_forward)
+            throw std::runtime_error("NUMONETA MINING SAFETY: revival disabled");
+        const CChain& chain = chainman.ActiveChain();
+        const auto* genesis = chain[0];
+        const auto* boundary = chain[numoneta::historical::TIP_HEIGHT];
+        const auto* tip = chain.Tip();
+        if (!genesis || !boundary || !tip ||
+            genesis->GetBlockHash() != uint256{numoneta::historical::GENESIS} ||
+            boundary->GetBlockHash() != uint256{numoneta::historical::TIP} ||
+            boundary->nChainWork != UintToArith256(uint256{"00000000000000000000000000000000000000000000000000048f2b9dfa1d51"}) ||
+            tip->nChainWork < boundary->nChainWork)
+            throw std::runtime_error("NUMONETA MINING SAFETY: historical identity or chainwork mismatch");
+        // Still deny block production until the subsidy/development payout
+        // path is integrated in the same native BlockAssembler/ConnectBlock.
+        throw std::runtime_error("NUMONETA MINING SAFETY: forward monetary integration required");
+    }
     const uint256 expected_block1{MAINNET_BLOCK1};
     const uint256 expected_anchor{MAINNET_BURIED_ANCHOR};
     const uint256 minimum_chainwork_blob{MAINNET_MINIMUM_CHAINWORK};
