@@ -8,6 +8,7 @@
 #include <validation.h>
 #include <numoneta/historical.hpp>
 #include <numoneta/pow_policy.h>
+#include <numoneta/forward_policy.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -1847,8 +1848,10 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
     if (consensusParams.numoneta_historical) {
-        if (numoneta::historical::Classify(nHeight) != numoneta::historical::Era::Historical) return 0;
-        return numoneta::historical::LegacySubsidy(nHeight).value_or(0);
+        if (numoneta::historical::Classify(nHeight) == numoneta::historical::Era::Historical)
+            return numoneta::historical::LegacySubsidy(nHeight).value_or(0);
+        const auto reward = numoneta::candidate::ForwardReward(nHeight, consensusParams);
+        return reward ? reward->split.public_reward + reward->split.development : 0;
     }
     // Xnuva genesis at height 0 has no subsidy. Reward-bearing
     // subsidy eras therefore begin with block 1.
@@ -2485,12 +2488,13 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                               tx_state.GetDebugMessage() + " in transaction " + tx.GetHash().ToString());
                 break;
             }
-            nFees += txfee;
-            if (!MoneyRange(nFees)) {
+            const auto accumulated = xnuva::amount::CheckedAdd(nFees, txfee, MAX_MONEY);
+            if (!accumulated) {
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-accumulated-fee-outofrange",
                               "accumulated fee in the block out of range");
                 break;
             }
+            nFees = *accumulated;
 
             // Check that transaction is BIP68 final
             // BIP68 lock checks (as opposed to nLockTime checks) must
@@ -2553,7 +2557,18 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_connect),
              Ticks<MillisecondsDouble>(m_chainman.time_connect) / m_chainman.num_blocks_total);
 
-    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, params.GetConsensus());
+    const auto& monetary_params = params.GetConsensus();
+    if (state.IsValid() && monetary_params.numoneta_historical &&
+        pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, monetary_params);
+        const auto recipient = numoneta::candidate::DevelopmentScript(monetary_params);
+        if (!reward || !recipient) {
+            state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-forward-monetary-disabled");
+        } else if (!numoneta::candidate::CheckDevelopmentPayout(*block.vtx[0], *reward, *recipient)) {
+            state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-bad-development-payout");
+        }
+    }
+    const CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, monetary_params);
     if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid()) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
                       strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
