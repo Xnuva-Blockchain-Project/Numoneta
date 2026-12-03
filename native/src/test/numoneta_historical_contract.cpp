@@ -7,6 +7,7 @@
 #include <kernel/chainparams.h>
 #include <pow.h>
 #include <numoneta/pow_policy.h>
+#include <numoneta/forward_policy.h>
 #include <xnuva/randomx_context.h>
 #include <primitives/block.h>
 #include <versionbits.h>
@@ -136,6 +137,32 @@ int main()
             xnuva::RandomXMiningHasher miner{seed};
             Require(miner.HashHeader(header).GetHex() == "80b59afe417178f46435a111204c14604d13971b812588e612597a50f9717085", "shared mining hash vector");
         }
+        // Forward policy fixtures only: no production target or schedule selected.
+        using namespace numoneta::candidate;
+        using namespace numoneta::profundus;
+        const Difficulty forward{params.powLimit, 0x1c0ffff0, 60, 3600};
+        Require(!NextBits(175168, 1000, std::nullopt, forward), "historical forward target");
+        Require(NextBits(175169, 1000, std::nullopt, forward) == forward.initial_bits, "first target");
+        Require(NextBits(175169, 2000000000, std::nullopt, forward) == forward.initial_bits, "dormancy must not reset target");
+        Require(!NextBits(175170, 1000, std::nullopt, forward), "missing revival anchor");
+        Require(NextBits(175170, 1000, 1000, forward) == forward.initial_bits, "second target");
+        Require(NextBits(175171, 1060, 1000, forward) == forward.initial_bits, "on schedule");
+        Require(NextBits(175171, 4660, 1000, forward) == 0x1c1fffe0, "one half-life late");
+        auto invalid = forward;
+        invalid.initial_bits = 0;
+        Require(!NextBits(175169, 1000, std::nullopt, invalid), "invalid target");
+        invalid = forward; invalid.half_life = 0;
+        Require(!NextBits(175169, 1000, std::nullopt, invalid), "invalid half life");
+        const auto reward = OrdinarySubsidy(175169, HISTORICAL, 100 * ::COIN);
+        Require(reward && reward->split.development == 5 * ::COIN &&
+            reward->split.public_reward == 95 * ::COIN &&
+            reward->cumulative_ordinary == HISTORICAL + 100 * ::COIN, "ordinary reward accounting");
+        Require(!OrdinarySubsidy(175168, HISTORICAL, 100), "historical subsidy override");
+        Require(!OrdinarySubsidy(175169, ORDINARY_CAP, 1), "reserve leakage");
+        Require(!OrdinarySubsidy(175169, HISTORICAL, -1), "negative subsidy");
+        Require(OrdinarySubsidy(175169, ORDINARY_CAP-1, 1)->cumulative_ordinary == ORDINARY_CAP, "exact cap");
+        Require(OrdinarySubsidy(175170, ORDINARY_CAP, 0)->split.public_reward == 0, "no tail");
+        Require(!MAINNET_ACTIVATION && !POS_ACTIVATION && !HRR_ACTIVATION, "activation lock");
         TestDifficulty(params);
         TestLegacyActivation(params);
         std::cout << "PASS: native historical genesis, identity, amount, difficulty and BIP9 contracts\n";
