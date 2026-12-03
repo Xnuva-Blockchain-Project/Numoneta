@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <numoneta/forward_policy.h>
+#include <numoneta/hrr/entitlement_accounting.hpp>
+
+namespace numoneta::candidate {
+static_assert(hrr::kCap == profundus::CAP);
+static_assert(hrr::kReserve == profundus::RESERVE);
+static_assert(hrr::kOrdinaryCap == profundus::ORDINARY_CAP);
+static_assert(hrr::MatchesBoundary(historical::GENESIS, historical::TIP_HEIGHT, historical::TIP));
+static_assert(!hrr::kProductionClaimsEnabled && !profundus::POS_ACTIVATION);
+
+struct ProducerValues {
+    profundus::Value producer;
+    profundus::Value development;
+    profundus::Amount cumulative_ordinary;
+};
+
+// Candidate reward provenance only. The caller must authenticate fees,
+// scheduled subsidy, production type and recipient independently. Fees
+// carry zero new eligibility; the new public subsidy alone originates it.
+inline constexpr std::optional<ProducerValues> PreviewProducerValues(
+    int height, profundus::Amount issued, profundus::Amount subsidy,
+    profundus::Amount fees)
+{
+    const auto reward = OrdinarySubsidy(height, issued, subsidy);
+    if (!reward) return std::nullopt;
+    const auto total = xnuva::amount::CheckedAdd(reward->split.public_reward, fees, profundus::CAP);
+    if (!total) return std::nullopt;
+    return ProducerValues{{*total, reward->split.public_reward},
+        {reward->split.development, 0}, reward->cumulative_ordinary};
+}
+
+struct RestitutionValues {
+    hrr::AccountingState accounting;
+    std::vector<profundus::Value> outputs;
+};
+
+// Laboratory accounting preview only; NOT evidence/ownership verification.
+// Every entitlement in this preview has zero eligible value. No transaction
+// creation, persistence, activation or admission of real claims.
+inline std::optional<RestitutionValues> PreviewRestitutionValues(
+    int height, const hrr::AccountingState& before,
+    const std::vector<hrr::CandidateEntitlement>& batch)
+{
+    if (height < RANDOMX_ACTIVATION_HEIGHT ||
+        before.totals.ordinary_issued < profundus::HISTORICAL) return std::nullopt;
+    auto next = hrr::PreviewAccounting(before, batch);
+    if (!next) return std::nullopt;
+    std::vector<profundus::Value> outputs;
+    outputs.reserve(batch.size());
+    for (const auto& item : batch) outputs.push_back({item.exact_amount, 0});
+    return RestitutionValues{std::move(*next), std::move(outputs)};
+}
+} // namespace numoneta::candidate
