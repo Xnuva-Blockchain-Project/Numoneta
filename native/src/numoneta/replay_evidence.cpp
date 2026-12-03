@@ -72,6 +72,17 @@ bool ReportHistoricalReplay(ChainstateManager& chainman)
             tip->nHeight, genesis, hash, chainwork,
             static_cast<unsigned long long>(transactions), static_cast<unsigned long long>(count),
             static_cast<long long>(total), digest);
+#if defined(NUMONETA_REPLAY_SMOKE)
+    // The historical genesis reward is deliberately absent from the UTXO set.
+    const bool match = tip->nHeight == 0 &&
+        genesis == "00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538" &&
+        hash == genesis &&
+        chainwork == "0000000000000000000000000000000000000000000000000000000100010001" &&
+        transactions == 0 && count == 0 && total == 0 &&
+        digest == "db6fbc8f4eedbca48a99cab34b5a835c285ff4e38a547e8397171d86b0682596";
+    LogInfo("NUMT_REPLAY_SMOKE_RESULT=%s", match ? "PASS" : "FAIL");
+    return match;
+#else
     const bool match = tip->nHeight == 175168 &&
         genesis == "00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538" &&
         hash == "000000008be329b7f5186e61c86367ece62db781374cc7c4fee46ba296b40025" &&
@@ -80,5 +91,6 @@ bool ReportHistoricalReplay(ChainstateManager& chainman)
         digest == "934e967cf542f38b0f4dfbd0b939d3b9789b288027efed0303adef187d91674a";
     LogInfo("NUMT_REPLAY_RESULT=%s", match ? "PASS" : "FAIL");
     return match;
+#endif
 }
 } // namespace numoneta
