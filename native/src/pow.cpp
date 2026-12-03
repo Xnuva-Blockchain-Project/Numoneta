@@ -170,6 +170,17 @@ unsigned int GetNextWorkRequired(
         return pindexLast->nBits;
     }
 
+    // Historical AMLToken mainnet uses the exact legacy interval retarget,
+    // not the donor ASERT schedule. No minimum-difficulty exception.
+    if (params.numoneta_historical) {
+        const auto interval = params.DifficultyAdjustmentInterval();
+        assert(interval == 10);
+        if ((pindexLast->nHeight + 1) % interval != 0) return pindexLast->nBits;
+        const auto* first = pindexLast->GetAncestor(pindexLast->nHeight - (interval - 1));
+        assert(first != nullptr);
+        return CalculateNextWorkRequired(pindexLast, first->GetBlockTime(), params);
+    }
+
     const arith_uint256 powLimit =
         UintToArith256(params.powLimit);
 
