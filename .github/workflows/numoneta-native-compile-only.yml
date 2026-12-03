@@ -31,7 +31,7 @@ jobs:
             -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
             -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
           for flag in BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
-            grep -Fx "$flag:BOOL=OFF" /tmp/numt-objects/CMakeCache.txt
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-objects/CMakeCache.txt
           done
       - name: Compile affected native translation units only
         run: |
