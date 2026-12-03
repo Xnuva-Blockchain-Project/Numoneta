@@ -82,6 +82,13 @@ public:
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.numoneta_historical = true;
+        // Existing Profundus donor settings for engineering preparation only.
+        // Historical retarget parameters below remain untouched.
+        consensus.numoneta_forward = false;
+        consensus.numoneta_forward_pow_limit = uint256{"0007ffff00000000000000000000000000000000000000000000000000000000"};
+        consensus.numoneta_forward_initial_bits = 0x1f07ffff;
+        consensus.numoneta_forward_spacing = 120;
+        consensus.numoneta_forward_half_life = 43200;
         consensus.nSubsidyHalvingInterval = 800000;
         consensus.BIP34Height = 227931;
         consensus.BIP34Hash = uint256{};
