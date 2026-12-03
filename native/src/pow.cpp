@@ -5,6 +5,7 @@
 
 #include <pow.h>
 #include <numoneta/historical.hpp>
+#include <numoneta/forward_policy.h>
 
 #include <arith_uint256.h>
 #include <boost/multiprecision/cpp_int.hpp>
@@ -174,6 +175,24 @@ unsigned int GetNextWorkRequired(
     // Historical AMLToken mainnet uses the exact legacy interval retarget,
     // not the donor ASERT schedule. No minimum-difficulty exception.
     if (params.numoneta_historical) {
+        if (pindexLast->nHeight >= numoneta::historical::TIP_HEIGHT) {
+            if (!params.numoneta_forward ||
+                pindexLast->nHeight == std::numeric_limits<int>::max()) return 0;
+            const auto* boundary = pindexLast->GetAncestor(numoneta::historical::TIP_HEIGHT);
+            if (!boundary || !boundary->phashBlock ||
+                boundary->GetBlockHash() != uint256{numoneta::historical::TIP}) return 0;
+            std::optional<uint32_t> anchor_time;
+            if (pindexLast->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+                const auto* anchor = pindexLast->GetAncestor(numoneta::RANDOMX_ACTIVATION_HEIGHT);
+                if (!anchor || anchor->nBits != params.numoneta_forward_initial_bits) return 0;
+                anchor_time = anchor->nTime;
+            }
+            const numoneta::candidate::Difficulty policy{
+                params.numoneta_forward_pow_limit, params.numoneta_forward_initial_bits,
+                params.numoneta_forward_spacing, params.numoneta_forward_half_life};
+            return numoneta::candidate::NextBits(pindexLast->nHeight + 1,
+                pindexLast->nTime, anchor_time, policy).value_or(0);
+        }
         const auto interval = params.DifficultyAdjustmentInterval();
         assert(interval == 10);
         if ((pindexLast->nHeight + 1) % interval != 0) return pindexLast->nBits;
@@ -276,7 +295,16 @@ bool PermittedDifficultyTransition(
     uint32_t new_nbits)
 {
     if (params.numoneta_historical) {
-        if (height <= 0 || height > numoneta::historical::TIP_HEIGHT) return false;
+        if (height <= 0) return false;
+        if (height > numoneta::historical::TIP_HEIGHT) {
+            if (!params.numoneta_forward) return false;
+            const auto target = DeriveTarget(new_nbits, params.numoneta_forward_pow_limit);
+            if (!target || target->GetCompact() != new_nbits) return false;
+            // Only a preliminary bound: indexed contextual ASERT is mandatory.
+            if (height == numoneta::RANDOMX_ACTIVATION_HEIGHT)
+                return new_nbits == params.numoneta_forward_initial_bits;
+            return DeriveTarget(old_nbits, params.numoneta_forward_pow_limit).has_value();
+        }
         const auto old_target = DeriveTarget(old_nbits, params.powLimit);
         const auto new_target = DeriveTarget(new_nbits, params.powLimit);
         if (!old_target || !new_target) return false;
