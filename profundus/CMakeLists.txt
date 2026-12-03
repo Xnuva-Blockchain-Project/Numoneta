@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(NumonetaProfundusPolicy LANGUAGES CXX)
+enable_testing()
+add_executable(numoneta_policy tests/policy.cpp)
+target_compile_features(numoneta_policy PRIVATE cxx_std_20)
+target_include_directories(numoneta_policy PRIVATE include)
+add_test(NAME numoneta.policy COMMAND numoneta_policy)
