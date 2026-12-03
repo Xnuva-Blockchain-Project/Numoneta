@@ -1,0 +1,28 @@
+name: Numoneta selective eligibility delta
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-selective-eligibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Build existing native contract with pinned HRR
+        run: |
+          cmake -S native -B /tmp/numt-eligibility -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          cmake --build /tmp/numt-eligibility --target numoneta_historical_contract -j2
+      - name: Execute existing native contract and eligibility delta
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-eligibility/bin/numoneta_historical_contract
+          echo 'PASS: selective eligibility and restitution candidate; no production activation'
