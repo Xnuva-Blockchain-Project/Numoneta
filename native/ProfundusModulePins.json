@@ -206,5 +206,13 @@
     "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
     "RETARGET": "existing native ASERT reused by explicit-parameter forward candidate; historical retarget unchanged; no production settings selected"
   },
-  "pending_shared_upgrades": {}
+  "pending_shared_upgrades": {
+    "HRR": {
+      "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
+      "branch": "development/hrr-entitlement-accounting",
+      "revision": "20c395565b85f3666912bfb8c11d1264c3474647",
+      "status": "central candidate accounting qualification submitted; native pin unchanged",
+      "limits": "No evidence authentication, ownership validation, entitlement reconciliation, production issuance or staking eligibility implemented"
+    }
+  }
 }
