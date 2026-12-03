@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <pow.h>
+#include <numoneta/historical.hpp>
 
 #include <arith_uint256.h>
 #include <boost/multiprecision/cpp_int.hpp>
@@ -275,7 +276,7 @@ bool PermittedDifficultyTransition(
     uint32_t new_nbits)
 {
     if (params.numoneta_historical) {
-        if (height <= 0 || height > 175168) return false;
+        if (height <= 0 || height > numoneta::historical::TIP_HEIGHT) return false;
         const auto old_target = DeriveTarget(old_nbits, params.powLimit);
         const auto new_target = DeriveTarget(new_nbits, params.powLimit);
         if (!old_target || !new_target) return false;
