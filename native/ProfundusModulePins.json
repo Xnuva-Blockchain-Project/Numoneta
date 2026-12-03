@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "scope": "Duprezo Profundus development candidates; no production activation",
+  "denzuve_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
+  "randomx_exception": {
+    "denzuve_revision": "908a466710c252cc7f19563018d0924f24658d5c",
+    "reason": "Diverged API: lacks LightMode, ResourceError, worker-indexed light hash and existing parent randomx target reuse. Retain Duprezo compatible pin; reconcile both shared branches before any future upgrade.",
+    "resolution": "Unified shared engine centrally qualified: light worker, full-memory, cancellation and parent target compatibility. Native test-only adoption first.",
+    "unified_revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da"
+  },
+  "vendor": {
+    "xnuva_revision": "853a3171ece198f60b5125a16dca83d68a8f53c3",
+    "upstream_revision": "aaafe71322df6602c21a5c72937ac284724ae561"
+  },
+  "modules": [
+    {
+      "id": "RANDOMX",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-RandomX-Engine",
+      "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
+      "status": "central-qualified-native-adoption-pending"
+    },
+    {
+      "id": "MINING",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Mining-Module",
+      "revision": "57fbf4ad24149f08f6ff51f7052c195653aabc1f",
+      "status": "candidate"
+    },
+    {
+      "id": "RESILIENCE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Resilience",
+      "revision": "082379b78a55634a85a5eb6d497cd4ed78207a97",
+      "status": "candidate"
+    },
+    {
+      "id": "POW_TRANSITION",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Consensus-Transition",
+      "revision": "90a7e24085f518e76ca8c81a8f03dd4260b9423c",
+      "status": "review-only-existing-randomx"
+    },
+    {
+      "id": "RETARGET",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Retarget-Arithmetic",
+      "revision": "ff8eb84d0fd20b530e46a3ba3daa6b3e355231de",
+      "status": "review-only-native-asert"
+    },
+    {
+      "id": "TARGET_WORK",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Target-Chainwork",
+      "revision": "c3b95fd4b83ca7753548ba9e4d702ae5d28c3cf2",
+      "status": "candidate"
+    },
+    {
+      "id": "AMOUNT",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Atomic-Amount-Arithmetic",
+      "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
+      "status": "candidate"
+    },
+    {
+      "id": "FEE_RATIO",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Fee-Ratio-Arithmetic",
+      "revision": "92035486797f1a3a95850db610d45663dc877ee2",
+      "status": "candidate"
+    },
+    {
+      "id": "ANCESTRY",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Blockchain-Ancestry",
+      "revision": "29d6f59c9948460068421066cd9802359dd5e3d3",
+      "status": "candidate"
+    },
+    {
+      "id": "TX_STRUCTURE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Transaction-Structure",
+      "revision": "ffe41e3f192659cba361d9f80c8d5b73f87d85f8",
+      "status": "candidate"
+    },
+    {
+      "id": "MERKLE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Merkle-Commitment",
+      "revision": "1ca06017b4e6773e5cd6be22668e4781c8d82c14",
+      "status": "candidate"
+    },
+    {
+      "id": "QUANTUMSHIELD_REFERENCE",
+      "repository": "Xnuva-Blockchain-Project/Aurzola",
+      "revision": "ce208f007423e7e5b3361796c6b9f96e65bb29df",
+      "status": "temporary-reference-only"
+    },
+    {
+      "id": "LOCALISATION",
+      "repository": "Xnuva-Blockchain-Project/Localisation",
+      "revision": "e78d15a0db30585363ff8e4363e07c20d72c1c45",
+      "status": "candidate"
+    }
+  ]
+}

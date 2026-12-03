@@ -1,0 +1,48 @@
+name: Duprezo Profundus Quantum Shield candidate
+on:
+  push:
+    branches: [development/duprezo-profundus]
+    paths:
+      - .github/workflows/duprezo-profundus-localisation.yml
+      - src/test/xnuva_*tests.cpp
+      - cmake/DuprezoQuantumShield.cmake
+      - src/node/profundus_adapter.*
+      - src/wallet/profundus_records.*
+      - src/test/profundus_*tests.cpp
+      - .github/workflows/duprezo-profundus-quantum.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-native-wallet:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 120
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Install native build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build pkgconf python3 libevent-dev libboost-dev libsqlite3-dev libssl-dev
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Configure isolated Quantum Shield candidate
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -G Ninja -S . -B /tmp/dpze-quantum -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF -DENABLE_WALLET=ON -DBUILD_TESTS=ON -DBUILD_GUI=OFF -DWITH_CCACHE=OFF -DDUPREZO_ENABLE_QUANTUMSHIELD=ON
+      - name: Build native test executable
+        run: cmake --build /tmp/dpze-quantum --parallel 2 --target test_bitcoin
+      - name: Qualify protected candidate and disposable wallet recovery
+        run: |
+          ctest --test-dir /tmp/dpze-quantum --parallel 1 --output-on-failure --no-tests=error -R '^(profundus_adapter_tests|profundus_wallet_recovery_tests)$' --output-junit /tmp/dpze-quantum-results.xml
+          python3 -B - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases=list(ET.parse("/tmp/dpze-quantum-results.xml").getroot().iter("testcase"))
+          expected={"profundus_adapter_tests","profundus_wallet_recovery_tests"}
+          assert len(cases)==len(expected) and {c.attrib["name"] for c in cases}==expected
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"

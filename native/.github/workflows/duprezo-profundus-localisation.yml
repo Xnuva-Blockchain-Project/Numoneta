@@ -1,0 +1,53 @@
+name: Duprezo Profundus localisation and identity
+on:
+  push:
+    branches: [development/duprezo-profundus]
+    paths:
+      - doc/engineering-standards/DPZE-PROFUNDUS-006.md
+      - localisation/**
+      - cmake/XnuvaIdentity.cmake
+      - src/qt/**
+      - .github/workflows/duprezo-profundus-localisation.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-gui-resource:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 100
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Install native Qt dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git build-essential cmake ninja-build pkgconf python3 libevent-dev libboost-dev libsqlite3-dev libssl-dev qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Configure native GUI and pinned shared localisation
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          cmake -G Ninja -S . -B /tmp/dpze-loc -DCMAKE_BUILD_TYPE=Release -DENABLE_IPC=OFF -DENABLE_WALLET=ON -DBUILD_TESTS=ON -DBUILD_GUI=ON -DBUILD_GUI_TESTS=ON -DWITH_DBUS=OFF -DWITH_QRENCODE=OFF -DWITH_CCACHE=OFF -DXNUVA_SHARED_LOCALISATION=ON -DDUPREZO_EXPERIMENTAL_BINARY_NAMES=ON
+      - name: Validate display identity and unchanged native protocol
+        run: |
+          python3 -B - <<'PY'
+          import json
+          identity=json.load(open("localisation/identity/duprezo.json"))
+          assert identity["ticker"]=="DPZE" and identity["base_unit_singular"]=="Princeps"
+          assert identity["base_unit_plural"]=="Principes"
+          assert identity["executables"]["daemon"]=="duprezod"
+          assert identity["application_name"]=="Duprezo Core"
+          PY
+          git diff --exit-code 10ec804f4be0c0925e1c6c36d33b463c1539c105 HEAD -- src/kernel/chainparams.cpp src/chainparamsbase.cpp src/consensus/amount.h src/validation.cpp src/qt/guiconstants.h
+      - name: Generate shared localisation resource and compile GUI delta
+        run: |
+          cmake --build /tmp/dpze-loc --parallel 2 --target src/qt/localisation/bitcoinqt/translations.cpp
+          test -s /tmp/dpze-loc/src/qt/localisation/bitcoinqt/translations.cpp
+          cmake --build /tmp/dpze-loc --parallel 2 --target bitcoinqt
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test -z "$(git -C /tmp/dpze-loc/_deps/dpze_localisation-src status --porcelain --untracked-files=all)"
+          echo 'Resource generation and native GUI library compilation only; full GUI runtime qualification remains open.'
