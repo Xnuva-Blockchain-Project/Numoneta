@@ -25,6 +25,7 @@
 #include <node/warnings.h>
 #include <policy/ephemeral_policy.h>
 #include <pow.h>
+#include <numoneta/forward_policy.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -814,6 +815,11 @@ static RPCHelpMan getblocktemplate()
                     {RPCResult::Type::STR_HEX, "key", "values must be in the coinbase (keys may be ignored)"},
                 }},
                 {RPCResult::Type::NUM, "coinbasevalue", "maximum allowable input to coinbase transaction, including the generation award and transaction fees (in satoshis)"},
+                {RPCResult::Type::OBJ, "numoneta_development", /*optional=*/true, "mandatory development output at coinbase index 1, excluded from coinbasevalue",
+                {
+                    {RPCResult::Type::NUM, "amount_atomic", "required amount in atomic units"},
+                    {RPCResult::Type::STR_HEX, "scriptPubKey", "required destination script"},
+                }},
                 {RPCResult::Type::STR, "longpollid", "an id to include with a request to longpoll on an update to this template"},
                 {RPCResult::Type::STR, "target", "The hash target"},
                 {RPCResult::Type::NUM_TIME, "mintime", "The minimum timestamp appropriate for the next block time, expressed in " + UNIX_EPOCH_TIME + ". Adjusted for the proposed BIP94 timewarp rule."},
@@ -1117,6 +1123,19 @@ static RPCHelpMan getblocktemplate()
     }
 
     result.pushKV("version", block.nVersion);
+    if (consensusParams.numoneta_historical &&
+        pindexPrev->nHeight + 1 >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        const auto reward = numoneta::candidate::ForwardReward(pindexPrev->nHeight + 1, consensusParams);
+        if (!reward || !setClientRules.contains("numoneta-development"))
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Numoneta development rule requires explicit client support");
+        aRules.push_back("!numoneta-development");
+        if (reward->split.development > 0) {
+            UniValue development(UniValue::VOBJ);
+            development.pushKV("amount_atomic", block.vtx[0]->vout.at(1).nValue);
+            development.pushKV("scriptPubKey", HexStr(block.vtx[0]->vout.at(1).scriptPubKey));
+            result.pushKV("numoneta_development", std::move(development));
+        }
+    }
     result.pushKV("rules", std::move(aRules));
     result.pushKV("vbavailable", std::move(vbavailable));
     result.pushKV("vbrequired", 0);
@@ -1151,9 +1170,8 @@ static RPCHelpMan getblocktemplate()
         result.pushKV("signet_challenge", HexStr(consensusParams.signet_challenge));
     }
 
-    if (auto coinbase{block_template->getCoinbaseTx()}; coinbase.required_outputs.size() > 0) {
-        CHECK_NONFATAL(coinbase.required_outputs.size() == 1); // Only one output is currently expected
-        result.pushKV("default_witness_commitment", HexStr(coinbase.required_outputs[0].scriptPubKey));
+    if (const int witness_index = GetWitnessCommitmentIndex(block); witness_index != NO_WITNESS_COMMITMENT) {
+        result.pushKV("default_witness_commitment", HexStr(block.vtx[0]->vout.at(witness_index).scriptPubKey));
     }
 
     return result;
