@@ -3,6 +3,6 @@
 #define NUMONETA_REPLAY_EVIDENCE_H
 class ChainstateManager;
 namespace numoneta {
-bool ReportHistoricalReplay(ChainstateManager& chainman);
+bool ReportHistoricalReplay(ChainstateManager& chainman, bool genesis_only);
 }
 #endif
