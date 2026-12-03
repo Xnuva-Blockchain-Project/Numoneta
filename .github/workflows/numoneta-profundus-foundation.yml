@@ -1,0 +1,22 @@
+name: Numoneta Profundus foundation
+on:
+  push:
+    branches: [development/numoneta-profundus]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S profundus -B /tmp/numt-policy -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build /tmp/numt-policy --parallel 2
+      - run: ctest --test-dir /tmp/numt-policy --output-on-failure --no-tests=error
+      - run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v test_supply_model.py
+  shared-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 profundus/qualify_modules.py
