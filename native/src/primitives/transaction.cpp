@@ -99,9 +99,10 @@ CAmount CTransaction::GetValueOut() const
 {
     CAmount nValueOut = 0;
     for (const auto& tx_out : vout) {
-        if (!MoneyRange(tx_out.nValue) || !MoneyRange(nValueOut + tx_out.nValue))
+        const auto sum = xnuva::amount::CheckedAdd(nValueOut, tx_out.nValue, MAX_MONEY);
+        if (!sum)
             throw std::runtime_error(std::string(__func__) + ": value out of range");
-        nValueOut += tx_out.nValue;
+        nValueOut = *sum;
     }
     assert(MoneyRange(nValueOut));
     return nValueOut;
