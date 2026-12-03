@@ -259,6 +259,12 @@ static bool AppInit(NodeContext& node)
 
 MAIN_FUNCTION
 {
+#if defined(NUMONETA_REPLAY_LINK_ONLY)
+    // Reject before argument parsing or inherited configuration/datadir access.
+    // This target is for link qualification, not historical runtime yet.
+    tfm::format(std::cerr, "NUMT_REPLAY_LOCKED: runtime not authorised\n");
+    return EXIT_FAILURE;
+#endif
     NodeContext node;
     int exit_status;
     std::unique_ptr<interfaces::Init> init = interfaces::MakeNodeInit(node, argc, argv, exit_status);
