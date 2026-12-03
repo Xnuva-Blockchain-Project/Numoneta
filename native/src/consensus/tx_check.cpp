@@ -5,6 +5,7 @@
 #include <consensus/tx_check.h>
 
 #include <consensus/amount.h>
+#include <consensus/tx_structure.h>
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
 
@@ -21,16 +22,15 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     }
 
     // Check for negative or overflow output values (see CVE-2010-5139)
-    CAmount nValueOut = 0;
-    for (const auto& txout : tx.vout)
-    {
-        if (txout.nValue < 0)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-negative");
-        if (txout.nValue > MAX_MONEY)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-toolarge");
-        nValueOut += txout.nValue;
-        if (!MoneyRange(nValueOut))
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-txouttotal-toolarge");
+    switch (xnuva::tx::CheckOutputAmounts(tx.vout, [](const CTxOut& out) { return out.nValue; }, MAX_MONEY)) {
+    case xnuva::tx::OutputResult::negative:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-negative");
+    case xnuva::tx::OutputResult::individual_limit:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-toolarge");
+    case xnuva::tx::OutputResult::total_limit:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-txouttotal-toolarge");
+    case xnuva::tx::OutputResult::valid:
+        break;
     }
 
     // Check for duplicate inputs (see CVE-2018-17144)
@@ -38,10 +38,8 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     // of a tx as spent, it does not check if the tx has duplicate inputs.
     // Failure to run this check will result in either a crash or an inflation bug, depending on the implementation of
     // the underlying coins database.
-    std::set<COutPoint> vInOutPoints;
-    for (const auto& txin : tx.vin) {
-        if (!vInOutPoints.insert(txin.prevout).second)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputs-duplicate");
+    if (!xnuva::tx::UniqueInputs(tx.vin, [](const CTxIn& in) -> const COutPoint& { return in.prevout; })) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputs-duplicate");
     }
 
     if (tx.IsCoinBase())
