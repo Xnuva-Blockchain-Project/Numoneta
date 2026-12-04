@@ -1,0 +1,56 @@
+name: Numoneta full-client integration
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-full-client.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  full-client:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 120
+    steps:
+      - name: Install full-client toolchain and OpenSSL 3.5+
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git g++ cmake ninja-build pkg-config libboost-dev libevent-dev libsqlite3-dev libssl-dev openssl python3 qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqrencode-dev
+          openssl version
+      - uses: actions/checkout@v4
+      - name: Configure complete client and fail fast on missing features
+        run: |
+          cmake -S native -B /tmp/numt-full -G Ninja \
+            -DNUMONETA_FULL_CLIENT=ON -DNUMONETA_COMPILE_ONLY=OFF \
+            -DNUMONETA_NATIVE_CPU_MINING=ON -DXNUVA_ENABLE_RANDOMX=ON \
+            -DNUMONETA_ENABLE_QUANTUMSHIELD=ON -DNUMONETA_BINARY_NAMES=ON \
+            -DENABLE_WALLET=ON -DBUILD_GUI=ON -DBUILD_DAEMON=ON \
+            -DBUILD_CLI=ON -DBUILD_TESTS=ON -DBUILD_BITCOIN_BIN=ON \
+            -DBUILD_WALLET_TOOL=ON -DXNUVA_SHARED_LOCALISATION=ON \
+            -DNUMONETA_REPLAY_LINK_ONLY=OFF -DNUMONETA_QUANTUM_LAB=OFF \
+            -DENABLE_IPC=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF \
+            -DCMAKE_BUILD_TYPE=Release
+          for flag in NUMONETA_FULL_CLIENT NUMONETA_NATIVE_CPU_MINING XNUVA_ENABLE_RANDOMX NUMONETA_ENABLE_QUANTUMSHIELD NUMONETA_BINARY_NAMES ENABLE_WALLET BUILD_GUI BUILD_DAEMON BUILD_CLI BUILD_TESTS BUILD_WALLET_TOOL BUILD_BITCOIN_BIN XNUVA_SHARED_LOCALISATION; do
+            grep -Ex "$flag:BOOL=ON" /tmp/numt-full/CMakeCache.txt
+          done
+          for flag in NUMONETA_COMPILE_ONLY NUMONETA_REPLAY_LINK_ONLY NUMONETA_QUANTUM_LAB; do
+            grep -Ex "$flag:BOOL=OFF" /tmp/numt-full/CMakeCache.txt
+          done
+      - name: Build real client binaries and native tests
+        run: |
+          cmake --build /tmp/numt-full --target bitcoin bitcoind bitcoin-cli bitcoin-qt bitcoin-wallet test_bitcoin -j2
+          for binary in numoneta numonetad numoneta-cli numoneta-qt numoneta-wallet test_bitcoin; do
+            test -x "/tmp/numt-full/bin/$binary"
+          done
+          test -s /tmp/numt-full/src/CMakeFiles/bitcoin_node.dir/node/cpu_mining.cpp.o
+          test -s /tmp/numt-full/src/CMakeFiles/bitcoin_node.dir/node/profundus_adapter.cpp.o
+          test -s /tmp/numt-full/src/wallet/CMakeFiles/bitcoin_wallet.dir/profundus_records.cpp.o
+      - name: Execute existing native miner and mainnet safety tests
+        run: |
+          useradd -m numtqualification
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=native_cpu_mining_tests,native_mainnet_mining_gate_tests --log_level=test_suite
+      - name: Verify names without starting a public node
+        run: |
+          /tmp/numt-full/bin/numonetad --version
+          /tmp/numt-full/bin/numoneta-cli --version
