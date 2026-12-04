@@ -19,8 +19,8 @@
 
 const TranslateFn G_TRANSLATION_FUN{nullptr};
 
-#ifdef DUPREZO_EXPERIMENTAL_BINARY_NAMES
-#define COIN_EXEC_PREFIX "duprezo"
+#ifdef NUMONETA_BINARY_NAMES
+#define COIN_EXEC_PREFIX "numoneta"
 #else
 #define COIN_EXEC_PREFIX "xnuva"
 #endif
