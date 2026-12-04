@@ -17,14 +17,18 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
-      - name: Compile native validator, header sync, mining and existing contract in one build
+      - name: Compile native validator and shared CPU mining with explicit preflight
         run: |
           cmake -S native -B /tmp/numt-native -G Ninja \
             -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_REPLAY_LINK_ONLY=ON \
             -DNUMONETA_REPLAY_SMOKE=ON -DNUMONETA_REPLAY_ARCHIVE=ON \
+            -DNUMONETA_NATIVE_CPU_MINING=ON -DXNUVA_ENABLE_RANDOMX=ON \
             -DCMAKE_BUILD_TYPE=Release -DENABLE_WALLET=OFF \
             -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          grep -x 'NUMONETA_NATIVE_CPU_MINING:BOOL=ON' /tmp/numt-native/CMakeCache.txt
+          grep -x 'XNUVA_ENABLE_RANDOMX:BOOL=ON' /tmp/numt-native/CMakeCache.txt
           cmake --build /tmp/numt-native --target numoneta_replay_candidate numoneta_historical_contract -j2
+          test -s /tmp/numt-native/src/CMakeFiles/bitcoin_node.dir/node/cpu_mining.cpp.o
       - name: Verify native transition entry points and historical runtime lock
         run: |
           sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-native/bin/numoneta_historical_contract
