@@ -181,7 +181,7 @@ if(DUPREZO_TEST_SHARED_RANDOMX)
   target_link_libraries(test_bitcoin xnuva::randomx_foundation)
 endif()
 
-if(DUPREZO_NATIVE_CPU_MINING)
+if(NUMONETA_NATIVE_CPU_MINING)
   target_sources(test_bitcoin PRIVATE native_cpu_mining_tests.cpp)
 endif()
 
@@ -233,12 +233,10 @@ function(add_all_test_targets)
   endforeach()
 endfunction()
 
-if(DUPREZO_ENABLE_QUANTUMSHIELD)
+if(NUMONETA_ENABLE_QUANTUMSHIELD)
   target_sources(test_bitcoin PRIVATE
     profundus_adapter_tests.cpp
-    profundus_wallet_recovery_tests.cpp
-    ../node/profundus_adapter.cpp
-    ../wallet/profundus_records.cpp)
+    profundus_wallet_recovery_tests.cpp)
   target_link_libraries(test_bitcoin profundus_wallet_keys OpenSSL::Crypto bitcoin_wallet)
 endif()
 
