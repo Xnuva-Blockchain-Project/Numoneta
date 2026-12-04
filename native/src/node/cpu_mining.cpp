@@ -15,12 +15,16 @@
 #include <xnuva/randomx_context.h>
 #include <xnuva/shared_randomx_adapter.h>
 #include <xnuva/pow_validation.h>
+#include <xnuva/chain_identity_guard.h>
+#include <numoneta/forward_policy.h>
+#include <numoneta/historical.hpp>
 #include <util/chaintype.h>
 #include <util/signalinterrupt.h>
 #include <validation.h>
 #include <xnuva/mining/engine.h>
 #include <xnuva/resilience/controller.h>
 #include <atomic>
+#include <limits>
 #include <chrono>
 #include <stdexcept>
 #include <thread>
@@ -33,15 +37,28 @@ using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
 constexpr uint256 REGTEST_GENESIS{"2d95b3b13732ae491122eaacd12098b297ddbb0180f0f6bdfaeee555be491aae"};
 
-// Isolated local regtest only. Never infer recovery permission or bypass
-// the existing Duprezo mainnet block assembly interlock.
+// Follow Aurzola's separation of live connection checks and chain locking.
+// Historical Numoneta mining is forbidden; production remains gated.
 bool MiningReady(NodeContext& node, const uint256* expected_parent = nullptr)
 {
     if (!node.chainman || !node.args || node.chainman->m_interrupt) return false;
     auto& chain = *node.chainman;
-    if (chain.GetParams().GetChainType() != ChainType::REGTEST ||
-        chain.GetConsensus().hashGenesisBlock != REGTEST_GENESIS) return false;
+    const auto type = chain.GetParams().GetChainType();
+    const auto& params = chain.GetConsensus();
+    const bool test = type == ChainType::REGTEST && params.hashGenesisBlock == REGTEST_GENESIS;
+    if (!test) {
+        if (type != ChainType::MAIN || !params.numoneta_historical ||
+            params.hashGenesisBlock != uint256{numoneta::historical::GENESIS} ||
+            !params.numoneta_forward || !node.args->GetBoolArg("-enablemainnetmining", false) ||
+            !node.connman || !node.connman->GetNetworkActive() ||
+            node.connman->GetNodeCount(ConnectionDirection::Both) == 0) return false;
+    }
     LOCK(cs_main);
+    if (!test) {
+        // Central immutable-identity check retains the production interlock.
+        try { xnuva::security::EnforceMainnetChainIdentityLocked(chain); }
+        catch (const std::runtime_error&) { return false; }
+    }
     const auto* tip = chain.ActiveChain().Tip();
     namespace resilience = xnuva::resilience;
     resilience::Snapshot snapshot;
@@ -49,10 +66,10 @@ bool MiningReady(NodeContext& node, const uint256* expected_parent = nullptr)
     // fields represent the fixture exemption from live-network connectivity,
     // wall-clock freshness and IBD requirements, NOT observed peer evidence.
     // Never reuse this projection on a public network.
-    snapshot.connected = true;
-    snapshot.fresh_tip = true;
-    snapshot.initial_download = false;
-    snapshot.chain_identity_valid = true; // exact regtest identity above
+    snapshot.connected = true; // verified peer or exact local regtest
+    snapshot.fresh_tip = test || (tip && tip->GetBlockTime() >= GetTime()-2*60*60);
+    snapshot.initial_download = !test && chain.IsInitialBlockDownload();
+    snapshot.chain_identity_valid = true; // exact identity checks above
     snapshot.loading = chain.m_blockman.LoadingBlocks();
     // ConnectBlock deliberately skips scripts for the unspendable genesis.
     // Accept only the exact connected regtest genesis at height zero, with
@@ -69,6 +86,9 @@ bool MiningReady(NodeContext& node, const uint256* expected_parent = nullptr)
     snapshot.template_matches_current_parent = tip && tip->phashBlock &&
         (!expected_parent || tip->GetBlockHash() == *expected_parent);
     // No recovery permission and no assertion of peer corroboration.
+    if (!test && (!tip || tip->nHeight < numoneta::historical::TIP_HEIGHT ||
+        tip->nHeight == std::numeric_limits<int>::max() ||
+        !numoneta::candidate::ForwardReward(tip->nHeight+1, params))) return false;
     return resilience::decide(resilience::Intent::mine, snapshot) ==
         resilience::Decision::mine_normal;
 }
@@ -164,7 +184,12 @@ public:
         CBlockHeader header=static_cast<const CBlockHeader&>(job.block);
         header.nNonce=nonce;
         auto proof=shared_hasher->HashHeader(header,worker);
-        return CheckProofOfWork(proof,header.nBits,chain.GetConsensus());
+        auto params = chain.GetConsensus();
+        if (params.numoneta_historical) {
+            if (!params.numoneta_forward) return false;
+            params.powLimit = params.numoneta_forward_pow_limit;
+        }
+        return CheckProofOfWork(proof,header.nBits,params);
     }
 
     Submission submit(const Work& work,std::uint32_t nonce,std::stop_token stop) override
@@ -184,7 +209,7 @@ public:
             throw std::runtime_error("local proof mismatch");
         if (stop.stop_requested() || !MiningReady(context, &block.hashPrevBlock)) return Submission::stale;
         const auto id=block.GetHash();
-        const CAmount coinbase_value=block.vtx.at(0)->GetValueOut();
+        const CAmount coinbase_value=block.vtx.at(0)->vout.at(0).nValue;
         {
             LOCK(cs_main);
             const auto* tip = chain.ActiveChain().Tip();
@@ -229,7 +254,7 @@ CpuMiningSession::CpuMiningSession(NodeContext& node,const CScript& reward,unsig
     : m_impl(std::make_unique<Impl>())
 {
     if (!MiningReady(node) || reward.empty() || threads<1 || threads>16)
-        throw std::runtime_error("CPU mining candidate requires exact Duprezo regtest, ready node and reward destination");
+        throw std::runtime_error("Numoneta CPU mining requires a qualified network, ready node and reward destination");
     m_impl->adapter=std::make_shared<NativeAdapter>(node,reward,threads);
     m_impl->engine.start(m_impl->adapter,{threads,32,250ms});
 }
