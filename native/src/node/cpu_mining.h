@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-#ifndef DUPREZO_NODE_CPU_MINING_H
-#define DUPREZO_NODE_CPU_MINING_H
+#ifndef NUMONETA_NODE_CPU_MINING_H
+#define NUMONETA_NODE_CPU_MINING_H
 #include <consensus/amount.h>
 #include <cstdint>
 #include <optional>
@@ -27,7 +27,7 @@ struct CpuMiningNetworkStatus {
     CAmount next_subsidy{};
 };
 std::optional<CpuMiningNetworkStatus> GetCpuMiningNetworkStatus(NodeContext& node);
-// Only the exact Duprezo regtest chain is eligible. Mainnet is always denied.
+// Require the exact configured test chain or the Numoneta production safety gates.
 bool CpuMiningReady(NodeContext& node);
 // Local in-process CPU mining candidate. The owner must destroy it before
 // node shutdown tears down chainstate. No wallet or RPC credentials retained.
