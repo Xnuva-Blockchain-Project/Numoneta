@@ -259,7 +259,7 @@ endif()
 if(XNUVA_SHARED_LOCALISATION)
   include("${XNUVA_LOCALISATION_MODULE}/cmake/XnuvaLocalisation.cmake")
   xnuva_add_localisation(bitcoinqt
-    IDENTITY "${PROJECT_SOURCE_DIR}/localisation/identity/duprezo.json"
+    IDENTITY "${PROJECT_SOURCE_DIR}/localisation/identity/numoneta.json"
     SOURCE_INVENTORY "${CMAKE_CURRENT_SOURCE_DIR}/locale/bitcoin_en.ts")
   target_compile_definitions(bitcoinqt PRIVATE XNUVA_SHARED_LOCALISATION=1)
 else()
