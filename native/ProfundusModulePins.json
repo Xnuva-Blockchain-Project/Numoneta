@@ -44,7 +44,7 @@
       "revision": "57fbf4ad24149f08f6ff51f7052c195653aabc1f",
       "status": "candidate",
       "qualification": "native-review-required",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "Numoneta native adapter wired to pinned shared module; mining-enabled build qualification pending; production activation locked"
     },
     {
       "id": "RESILIENCE",
@@ -52,7 +52,7 @@
       "revision": "082379b78a55634a85a5eb6d497cd4ed78207a97",
       "status": "candidate",
       "qualification": "native-review-required",
-      "native_status": "inherited pin; see native_integration for confirmed consumer"
+      "native_status": "Numoneta native adapter wired to pinned shared module; mining-enabled build qualification pending; production activation locked"
     },
     {
       "id": "POW_TRANSITION",
@@ -194,8 +194,8 @@
     "ANCESTRY": "existing native header consumer",
     "TARGET_WORK": "existing native header consumer",
     "RANDOMX": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated",
-    "MINING": "pinned optional donor adapter; disabled",
-    "RESILIENCE": "pinned optional donor adapter; disabled",
+    "MINING": "Native CPU mining option enabled for integration compilation; production activation locked",
+    "RESILIENCE": "Existing pinned readiness policy; native qualification pending",
     "LOCALISATION": "Numoneta display manifest wired through inherited common identity schema; GUI still disabled",
     "QUANTUMSHIELD_REFERENCE": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus",
     "AMOUNT": "Native range and checked transaction/replay amount arithmetic",
