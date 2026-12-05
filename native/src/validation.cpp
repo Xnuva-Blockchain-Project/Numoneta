@@ -807,7 +807,10 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     // Alias what we need out of ws
     TxValidationState& state = ws.m_state;
 
-    if (!CheckTransaction(tx, state)) {
+    const auto& monetary_params = m_active_chainstate.m_chainman.GetConsensus();
+    const CAmount amount_limit = MoneyLimitForHeight(monetary_params.numoneta_historical,
+        monetary_params.numoneta_forward, m_active_chainstate.m_chain.Height() + 1);
+    if (!CheckTransaction(tx, state) || !CheckTransactionAmounts(tx, state, amount_limit)) {
         return false; // state filled in by CheckTransaction
     }
 
@@ -901,7 +904,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     // The mempool holds txs for the next block, so pass height+1 to CheckTxInputs
-    if (!Consensus::CheckTxInputs(tx, state, m_view, m_active_chainstate.m_chain.Height() + 1, ws.m_base_fees)) {
+    if (!Consensus::CheckTxInputs(tx, state, m_view, m_active_chainstate.m_chain.Height() + 1, ws.m_base_fees, amount_limit)) {
         return false; // state filled in by CheckTxInputs
     }
 
@@ -2352,6 +2355,17 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         return false;
     }
 
+    // Context-free checks admit the forward monetary envelope. Recheck the
+    // exact historical limits here as well, including reindex-chainstate.
+    const CAmount amount_limit = MoneyLimitForHeight(params.GetConsensus().numoneta_historical,
+        params.GetConsensus().numoneta_forward, pindex->nHeight);
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (!CheckTransactionAmounts(*tx, tx_state, amount_limit))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
+                tx_state.GetRejectReason(), tx_state.GetDebugMessage());
+    }
+
     // verify that the view's current state corresponds to the previous block
     uint256 hashPrevBlock = pindex->pprev == nullptr ? uint256() : pindex->pprev->GetBlockHash();
     assert(hashPrevBlock == view.GetBestBlock());
@@ -2481,14 +2495,14 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         {
             CAmount txfee = 0;
             TxValidationState tx_state;
-            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee)) {
+            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, amount_limit)) {
                 // Any transaction validation failure in ConnectBlock is a block consensus failure
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
                               tx_state.GetRejectReason(),
                               tx_state.GetDebugMessage() + " in transaction " + tx.GetHash().ToString());
                 break;
             }
-            const auto accumulated = xnuva::amount::CheckedAdd(nFees, txfee, MAX_MONEY);
+            const auto accumulated = xnuva::amount::CheckedAdd(nFees, txfee, amount_limit);
             if (!accumulated) {
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-txns-accumulated-fee-outofrange",
                               "accumulated fee in the block out of range");
@@ -4216,6 +4230,15 @@ bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, cons
     }
 
     const int nHeight = pindexPrev->nHeight + 1;
+    const auto& monetary_params = chainman.GetConsensus();
+    const CAmount amount_limit = MoneyLimitForHeight(monetary_params.numoneta_historical,
+        monetary_params.numoneta_forward, nHeight);
+    for (const auto& tx : block.vtx) {
+        TxValidationState tx_state;
+        if (!CheckTransactionAmounts(*tx, tx_state, amount_limit))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
+                tx_state.GetRejectReason(), tx_state.GetDebugMessage());
+    }
 
     // Enforce BIP113 (Median Time Past).
     bool enforce_locktime_median_time_past{false};
