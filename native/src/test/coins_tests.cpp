@@ -560,6 +560,7 @@ BOOST_AUTO_TEST_CASE(numoneta_stake_eligibility_persistence)
     DataStream invalid_bytes{};
     BOOST_CHECK_THROW(invalid_bytes << invalid, std::ios_base::failure);
     invalid = legacy;
+    invalid.nHeight = numoneta::historical::TIP_HEIGHT;
     invalid.stake_eligible = 1;
     BOOST_CHECK(!invalid.ValidStakeEligibility());
     BOOST_CHECK_THROW(invalid_bytes << invalid, std::ios_base::failure);
