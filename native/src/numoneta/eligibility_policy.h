@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <coins.h>
 #include <numoneta/forward_policy.h>
 #include <numoneta/hrr/entitlement_accounting.hpp>
 
@@ -9,6 +10,31 @@ static_assert(hrr::kReserve == profundus::RESERVE);
 static_assert(hrr::kOrdinaryCap == profundus::ORDINARY_CAP);
 static_assert(hrr::MatchesBoundary(historical::GENESIS, historical::TIP_HEIGHT, historical::TIP));
 static_assert(!hrr::kProductionClaimsEnabled && !profundus::POS_ACTIVATION);
+
+// Reuse the existing staged transfer allocation. Native callers supply the
+// actual spent coins, or their authenticated undo records during rollforward.
+// This does not select a staking reward, activate consensus, or classify a
+// coinbase/restitution output as newly issued eligible value.
+inline std::optional<std::vector<CAmount>> TransferEligibility(
+    const CTransaction& tx, std::span<const Coin> spent)
+{
+    if (tx.IsCoinBase() || spent.size() != tx.vin.size()) return std::nullopt;
+    std::vector<profundus::Value> inputs;
+    inputs.reserve(spent.size());
+    for (const auto& coin : spent) {
+        if (coin.IsSpent() || !coin.ValidStakeEligibility()) return std::nullopt;
+        inputs.push_back({coin.out.nValue, coin.stake_eligible});
+    }
+    std::vector<CAmount> outputs;
+    outputs.reserve(tx.vout.size());
+    for (const auto& out : tx.vout) outputs.push_back(out.nValue);
+    const auto allocated = profundus::Allocate(inputs, outputs);
+    if (!allocated) return std::nullopt;
+    std::vector<CAmount> result;
+    result.reserve(allocated->size());
+    for (const auto& output : *allocated) result.push_back(output.eligible);
+    return result;
+}
 
 struct ProducerValues {
     profundus::Value producer;
