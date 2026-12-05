@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: numoneta-full-client-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   full-client:
     runs-on: ubuntu-latest
@@ -50,6 +53,9 @@ jobs:
         run: |
           useradd -m numtqualification
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=native_cpu_mining_tests,native_mainnet_mining_gate_tests --log_level=test_suite
+      - name: Verify contextual genesis identity and witness mutation
+        run: |
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=validation_block_tests/contextual_genesis_identity --log_level=test_suite
       - name: Verify names without starting a public node
         run: |
           /tmp/numt-full/bin/numonetad --version
