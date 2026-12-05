@@ -388,6 +388,12 @@ public:
 
 /** Functions for validating blocks and updating the block tree */
 
+/** Contextual transaction checks, including exact configured genesis identity.
+ *  The caller performs context-independent block/header checks separately.
+ */
+bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state,
+    const ChainstateManager& chainman, const CBlockIndex* pindexPrev);
+
 /** Context-independent validity checks */
 bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensus::Params& consensusParams, bool fCheckPOW = true, bool fCheckMerkleRoot = true);
 
