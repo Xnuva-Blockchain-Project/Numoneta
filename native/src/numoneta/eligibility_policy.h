@@ -99,6 +99,48 @@ inline std::optional<std::vector<CAmount>> MiningRewardEligibility(
     return result;
 }
 
+// Actual block issuance is distinct from the scheduled allowance and the
+// spendable UTXO balance. A claimed subsidy paid to an unspendable output
+// is still claimed issuance, but cannot originate spendable stake weight.
+// This is a per-block accounting primitive, not a persistent supply index.
+struct MiningClaimAccounting {
+    CAmount public_subsidy;
+    CAmount development_subsidy;
+    CAmount claimed_fees;
+    CAmount unclaimed_subsidy;
+    CAmount spendable_new_eligibility;
+};
+
+inline std::optional<MiningClaimAccounting> AccountMiningClaim(
+    const CTransaction& coinbase, const OrdinaryReward& reward,
+    const CScript& recipient, CAmount fees)
+{
+    const auto eligibility = MiningRewardEligibility(coinbase, reward, recipient, fees);
+    if (!eligibility) return std::nullopt;
+    const auto scheduled = xnuva::amount::CheckedAdd(
+        reward.split.public_reward, reward.split.development, profundus::ORDINARY_CAP);
+    if (!scheduled) return std::nullopt;
+    CAmount public_subsidy{0}, claimed_fees{0}, spendable{0};
+    for (size_t i = 0; i < coinbase.vout.size(); ++i) {
+        if (i == 1 && reward.split.development > 0) continue;
+        const CAmount subsidy = (*eligibility)[i];
+        const auto next_subsidy = xnuva::amount::CheckedAdd(
+            public_subsidy, subsidy, reward.split.public_reward);
+        const auto next_fees = xnuva::amount::CheckedAdd(
+            claimed_fees, coinbase.vout[i].nValue - subsidy, fees);
+        if (!next_subsidy || !next_fees) return std::nullopt;
+        public_subsidy = *next_subsidy;
+        claimed_fees = *next_fees;
+        if (!coinbase.vout[i].scriptPubKey.IsUnspendable()) {
+            const auto next = xnuva::amount::CheckedAdd(spendable, subsidy, public_subsidy);
+            if (!next) return std::nullopt;
+            spendable = *next;
+        }
+    }
+    return MiningClaimAccounting{public_subsidy, reward.split.development, claimed_fees,
+        reward.split.public_reward - public_subsidy, spendable};
+}
+
 struct ProducerValues {
     profundus::Value producer;
     profundus::Value development;

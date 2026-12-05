@@ -558,6 +558,63 @@ BOOST_AUTO_TEST_CASE(numoneta_mining_reward_fees_first)
     BOOST_CHECK(!numoneta::candidate::MiningRewardEligibility(CTransaction{cb}, *reward, dev, 10));
 }
 
+BOOST_AUTO_TEST_CASE(numoneta_mining_claim_accounting)
+{
+    using namespace numoneta::candidate;
+    constexpr int height = numoneta::RANDOMX_ACTIVATION_HEIGHT;
+    const CScript miner = CScript{} << OP_TRUE;
+    const CScript dev = CScript{} << OP_2;
+    const CScript burn = CScript{} << OP_RETURN;
+    const auto reward = OrdinarySubsidy(height, numoneta::profundus::HISTORICAL, 100);
+    BOOST_REQUIRE(reward);
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    for (const CAmount claim : {105, 95, 55, 10, 5, 0}) {
+        cb.vout = {CTxOut{claim, miner}, CTxOut{5, dev}};
+        const auto accounting = AccountMiningClaim(CTransaction{cb}, *reward, dev, 10);
+        BOOST_REQUIRE(accounting);
+        const CAmount subsidy = std::max<CAmount>(0, claim - 10);
+        BOOST_CHECK_EQUAL(accounting->public_subsidy, subsidy);
+        BOOST_CHECK_EQUAL(accounting->development_subsidy, 5);
+        BOOST_CHECK_EQUAL(accounting->claimed_fees, std::min<CAmount>(10, claim));
+        BOOST_CHECK_EQUAL(accounting->unclaimed_subsidy, 95 - subsidy);
+        BOOST_CHECK_EQUAL(accounting->spendable_new_eligibility, subsidy);
+    }
+    cb.vout = {CTxOut{15, burn}, CTxOut{5, dev}, CTxOut{40, miner}};
+    const CTransaction burned{cb};
+    const auto accounting = AccountMiningClaim(burned, *reward, dev, 10);
+    BOOST_REQUIRE(accounting);
+    BOOST_CHECK_EQUAL(accounting->public_subsidy, 45);
+    BOOST_CHECK_EQUAL(accounting->spendable_new_eligibility, 40);
+    const auto eligible = MiningRewardEligibility(burned, *reward, dev, 10);
+    BOOST_REQUIRE(eligible);
+    CCoinsView base;
+    CCoinsViewCache cache{&base};
+    AddCoins(cache, burned, height, true, *eligible);
+    BOOST_CHECK(!cache.HaveCoin(COutPoint{burned.GetHash(), 0}));
+    BOOST_CHECK_EQUAL(cache.AccessCoin(COutPoint{burned.GetHash(), 2}).stake_eligible, 40);
+    const auto tiny = OrdinarySubsidy(height, numoneta::profundus::HISTORICAL, 19);
+    BOOST_REQUIRE(tiny);
+    BOOST_REQUIRE_EQUAL(tiny->split.development, 0);
+    cb.vout = {CTxOut{10, miner}, CTxOut{19, dev}};
+    const auto rounded = AccountMiningClaim(CTransaction{cb}, *tiny, dev, 10);
+    BOOST_REQUIRE(rounded);
+    BOOST_CHECK_EQUAL(rounded->public_subsidy, 19);
+    BOOST_CHECK_EQUAL(rounded->development_subsidy, 0);
+    BOOST_CHECK_EQUAL(rounded->spendable_new_eligibility, 19);
+    const auto exhausted = OrdinarySubsidy(height, numoneta::profundus::ORDINARY_CAP, 0);
+    BOOST_REQUIRE(exhausted);
+    cb.vout = {CTxOut{10, miner}};
+    const auto fee_only = AccountMiningClaim(CTransaction{cb}, *exhausted, dev, 10);
+    BOOST_REQUIRE(fee_only);
+    BOOST_CHECK_EQUAL(fee_only->public_subsidy, 0);
+    BOOST_CHECK_EQUAL(fee_only->development_subsidy, 0);
+    BOOST_CHECK_EQUAL(fee_only->claimed_fees, 10);
+    BOOST_CHECK_EQUAL(fee_only->spendable_new_eligibility, 0);
+    cb.vout[0].nValue = 11;
+    BOOST_CHECK(!AccountMiningClaim(CTransaction{cb}, *exhausted, dev, 10));
+}
+
 BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
 {
     const CScript script = CScript{} << OP_TRUE;
