@@ -40,9 +40,9 @@ bool ReportHistoricalReplay(ChainstateManager& chainman, bool genesis_only)
         writer << VARINT(height_code);
         ++transactions;
         for (const auto& [index, coin] : outputs) {
-            if (index == UINT32_MAX || coin.IsSpent() || !MoneyRange(coin.out.nValue)) return false;
+            if (index == UINT32_MAX || coin.IsSpent() || !xnuva::amount::InRange(coin.out.nValue, HISTORICAL_MAX_MONEY)) return false;
             if (coin.nHeight != first.nHeight || coin.fCoinBase != first.fCoinBase) return false;
-            const auto sum = xnuva::amount::CheckedAdd(total, coin.out.nValue, MAX_MONEY);
+            const auto sum = xnuva::amount::CheckedAdd(total, coin.out.nValue, HISTORICAL_MAX_MONEY);
             if (!sum) return false;
             const uint32_t position = index + 1;
             const uint64_t value = static_cast<uint64_t>(coin.out.nValue);
