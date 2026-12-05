@@ -22,6 +22,7 @@
 #include <cstdint>
 
 #include <functional>
+#include <span>
 #include <unordered_map>
 
 /**
@@ -611,7 +612,8 @@ public:
 //! an overwrite.
 // TODO: pass in a boolean to limit these possible overwrites to known
 // (pre-BIP34) cases.
-void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, bool check = false);
+void AddCoins(CCoinsViewCache& cache, const CTransaction& tx, int nHeight, bool check = false,
+    std::span<const CAmount> stake_eligibility = {});
 
 //! Utility function to find any unspent output with a given txid.
 //! This function can be quite expensive because in the event of a transaction
