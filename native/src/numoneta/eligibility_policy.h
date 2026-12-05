@@ -72,6 +72,33 @@ inline std::optional<CAmount> FeesFromUndo(const CBlock& block, const CBlockUndo
     return fees;
 }
 
+// Fees-first attribution of actual claims. The required development output
+// never carries eligibility. Consume fees in serialized public output order;
+// only the remaining claimed public subsidy originates eligible value.
+inline std::optional<std::vector<CAmount>> MiningRewardEligibility(
+    const CTransaction& coinbase, const OrdinaryReward& reward,
+    const CScript& recipient, CAmount fees)
+{
+    if (fees < 0 || reward.split.public_reward < 0 || reward.split.development < 0 ||
+        !CheckDevelopmentPayout(coinbase, reward, recipient)) return std::nullopt;
+    const auto limit = xnuva::amount::CheckedAdd(reward.split.public_reward, fees, profundus::CAP);
+    if (!limit) return std::nullopt;
+    CAmount public_claim{0};
+    std::vector<CAmount> result(coinbase.vout.size(), 0);
+    for (size_t i = 0; i < coinbase.vout.size(); ++i) {
+        const CAmount value = coinbase.vout[i].nValue;
+        if (value < 0) return std::nullopt;
+        if (i == 1 && reward.split.development > 0) continue;
+        const auto total = xnuva::amount::CheckedAdd(public_claim, value, *limit);
+        if (!total) return std::nullopt;
+        public_claim = *total;
+        const CAmount fee_claim = std::min(fees, value);
+        fees -= fee_claim;
+        result[i] = value - fee_claim;
+    }
+    return result;
+}
+
 struct ProducerValues {
     profundus::Value producer;
     profundus::Value development;

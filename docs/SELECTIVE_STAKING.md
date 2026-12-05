@@ -22,3 +22,8 @@ A 5% development share is deducted from each new ordinary PoW or PoS subsidy, ne
 - Establish minimum eligible distribution, activation parameters, emission schedule and explicit production approval before enabling staking.
 
 Unresolved: deterministic eligibility allocation and fee handling, exact hybrid consensus and finality, staking maturity, activation conditions, reward split and developer recipient governance. No executable consensus implementation is claimed.
+
+
+### Mining reward attribution (NUMT-F03B)
+
+For a partial coinbase claim, the mandatory scheduled development output is reserved first and has zero eligibility. Claimed public outputs consume available transaction fees first, in serialized output order excluding that development output. Only the remaining actual public subsidy is newly eligible. Unspendable outputs do not enter the UTXO set. Unclaimed subsidy does not replenish scheduled issuance. Normal connection and crash rollforward use the same allocation; fees are reconstructed from native undo during recovery. Mainnet and PoS activation remain gated; qualification is required.

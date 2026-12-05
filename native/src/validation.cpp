@@ -2628,6 +2628,16 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-forward-monetary-disabled");
         } else if (!numoneta::candidate::CheckDevelopmentPayout(*block.vtx[0], *reward, *recipient)) {
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-bad-development-payout");
+        } else if (state.IsValid()) {
+            const auto eligibility = numoneta::candidate::MiningRewardEligibility(
+                *block.vtx[0], *reward, *recipient, nFees);
+            if (!eligibility) {
+                state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-bad-reward-provenance");
+            } else {
+                // Coinbase maturity prevents same-block spends. Replace the
+                // initially zero-provenance entries only after fees are known.
+                AddCoins(view, *block.vtx[0], pindex->nHeight, true, *eligibility);
+            }
         }
     }
     const CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, monetary_params);
@@ -4925,9 +4935,19 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
         LogError("Numoneta: missing or inconsistent undo during forward recovery\n");
         return false;
     }
-    if (forward && !numoneta::candidate::FeesFromUndo(block, undo)) {
-        LogError("Numoneta: cannot reconstruct reward fees during recovery\n");
-        return false;
+    std::optional<std::vector<CAmount>> reward_eligibility;
+    if (forward) {
+        const auto fees = numoneta::candidate::FeesFromUndo(block, undo);
+        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, params);
+        const auto recipient = numoneta::candidate::DevelopmentScript(params);
+        if (fees && reward && recipient) {
+            reward_eligibility = numoneta::candidate::MiningRewardEligibility(
+                *block.vtx[0], *reward, *recipient, *fees);
+        }
+        if (!reward_eligibility) {
+            LogError("Numoneta: cannot reconstruct reward provenance during recovery\n");
+            return false;
+        }
     }
     for (size_t i = 0; i < block.vtx.size(); ++i) {
         const auto& tx = block.vtx[i];
@@ -4941,9 +4961,11 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
         if (!tx->IsCoinBase()) {
             for (const CTxIn &txin : tx->vin) inputs.SpendCoin(txin.prevout);
         }
-        // Coinbase provenance is not yet activated. Complete reward
-        // allocation in both connection and replay before enabling revival.
-        AddCoins(inputs, *tx, pindex->nHeight, true);
+        if (forward && i == 0) {
+            AddCoins(inputs, *tx, pindex->nHeight, true, *reward_eligibility);
+        } else {
+            AddCoins(inputs, *tx, pindex->nHeight, true);
+        }
     }
     return true;
 }

@@ -524,6 +524,40 @@ BOOST_FIXTURE_TEST_CASE(updatecoins_simulation_test, UpdateTest)
     BOOST_CHECK(spent_a_duplicate_coinbase);
 }
 
+BOOST_AUTO_TEST_CASE(numoneta_mining_reward_fees_first)
+{
+    const CScript miner = CScript{} << OP_TRUE;
+    const CScript dev = CScript{} << OP_2;
+    const auto reward = numoneta::candidate::OrdinarySubsidy(
+        numoneta::RANDOMX_ACTIVATION_HEIGHT, numoneta::profundus::HISTORICAL, 100);
+    BOOST_REQUIRE(reward);
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    for (const CAmount claim : {105, 95, 55, 10, 5, 0}) {
+        cb.vout = {CTxOut{claim, miner}, CTxOut{5, dev}};
+        const CTransaction tx{cb};
+        const auto eligible = numoneta::candidate::MiningRewardEligibility(tx, *reward, dev, 10);
+        BOOST_REQUIRE(eligible);
+        BOOST_CHECK_EQUAL((*eligible)[0], std::max<CAmount>(0, claim - 10));
+        BOOST_CHECK_EQUAL((*eligible)[1], 0);
+        CCoinsView base;
+        CCoinsViewCache cache{&base};
+        AddCoins(cache, tx, numoneta::RANDOMX_ACTIVATION_HEIGHT, true, *eligible);
+        AddCoins(cache, tx, numoneta::RANDOMX_ACTIVATION_HEIGHT, true, *eligible);
+        BOOST_CHECK_EQUAL(cache.AccessCoin(COutPoint{tx.GetHash(), 0}).stake_eligible, (*eligible)[0]);
+    }
+    cb.vout = {CTxOut{4, miner}, CTxOut{5, dev}, CTxOut{51, miner}};
+    const auto split = numoneta::candidate::MiningRewardEligibility(CTransaction{cb}, *reward, dev, 10);
+    BOOST_REQUIRE(split);
+    BOOST_CHECK_EQUAL((*split)[0], 0);
+    BOOST_CHECK_EQUAL((*split)[1], 0);
+    BOOST_CHECK_EQUAL((*split)[2], 45);
+    cb.vout[1].nValue = 4;
+    BOOST_CHECK(!numoneta::candidate::MiningRewardEligibility(CTransaction{cb}, *reward, dev, 10));
+    cb.vout = {CTxOut{106, miner}, CTxOut{5, dev}};
+    BOOST_CHECK(!numoneta::candidate::MiningRewardEligibility(CTransaction{cb}, *reward, dev, 10));
+}
+
 BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
 {
     const CScript script = CScript{} << OP_TRUE;

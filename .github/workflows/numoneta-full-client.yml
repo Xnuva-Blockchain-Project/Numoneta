@@ -70,6 +70,9 @@ jobs:
       - name: Verify native reward fee reconstruction
         run: |
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_reward_fee_reconstruction --log_level=test_suite
+      - name: Verify fees-first native mining reward attribution
+        run: |
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_mining_reward_fees_first --log_level=test_suite
       - name: Verify names without starting a public node
         run: |
           /tmp/numt-full/bin/numonetad --version
