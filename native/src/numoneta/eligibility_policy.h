@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <coins.h>
+#include <primitives/block.h>
+#include <undo.h>
 #include <numoneta/forward_policy.h>
 #include <numoneta/hrr/entitlement_accounting.hpp>
 
@@ -34,6 +36,40 @@ inline std::optional<std::vector<CAmount>> TransferEligibility(
     result.reserve(allocated->size());
     for (const auto& output : *allocated) result.push_back(output.eligible);
     return result;
+}
+
+// Reconstruct fees from authenticated block undo, including intra-block spends.
+// The same calculation is used during connection and interrupted flush recovery.
+// It deliberately makes no decision about the attribution of a partial coinbase claim.
+inline std::optional<CAmount> FeesFromUndo(const CBlock& block, const CBlockUndo& undo)
+{
+    if (block.vtx.empty() || !block.vtx[0]->IsCoinBase() ||
+        undo.vtxundo.size() != block.vtx.size() - 1) return std::nullopt;
+    CAmount fees{0};
+    for (size_t i = 1; i < block.vtx.size(); ++i) {
+        const auto& tx = *block.vtx[i];
+        const auto& spent = undo.vtxundo[i - 1].vprevout;
+        if (tx.IsCoinBase() || spent.size() != tx.vin.size()) return std::nullopt;
+        CAmount input{0}, output{0};
+        for (const auto& coin : spent) {
+            if (coin.IsSpent() || !coin.ValidStakeEligibility() || coin.out.nValue < 0)
+                return std::nullopt;
+            const auto sum = xnuva::amount::CheckedAdd(input, coin.out.nValue, profundus::CAP);
+            if (!sum) return std::nullopt;
+            input = *sum;
+        }
+        for (const auto& out : tx.vout) {
+            if (out.nValue < 0) return std::nullopt;
+            const auto sum = xnuva::amount::CheckedAdd(output, out.nValue, profundus::CAP);
+            if (!sum) return std::nullopt;
+            output = *sum;
+        }
+        if (output > input) return std::nullopt;
+        const auto sum = xnuva::amount::CheckedAdd(fees, input - output, profundus::CAP);
+        if (!sum) return std::nullopt;
+        fees = *sum;
+    }
+    return fees;
 }
 
 struct ProducerValues {

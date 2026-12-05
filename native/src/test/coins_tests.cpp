@@ -5,6 +5,7 @@
 #include <addresstype.h>
 #include <clientversion.h>
 #include <coins.h>
+#include <numoneta/eligibility_policy.h>
 #include <streams.h>
 #include <test/util/common.h>
 #include <test/util/poolresourcetester.h>
@@ -521,6 +522,41 @@ BOOST_FIXTURE_TEST_CASE(updatecoins_simulation_test, UpdateTest)
 
     // Verify coverage.
     BOOST_CHECK(spent_a_duplicate_coinbase);
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
+{
+    const CScript script = CScript{} << OP_TRUE;
+    constexpr int height = numoneta::historical::TIP_HEIGHT + 1;
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vout.emplace_back(1000, script);
+    CBlock block;
+    block.vtx.push_back(MakeTransactionRef(cb));
+    CBlockUndo undo;
+    BOOST_REQUIRE(numoneta::candidate::FeesFromUndo(block, undo));
+    BOOST_CHECK_EQUAL(*numoneta::candidate::FeesFromUndo(block, undo), 0);
+    CMutableTransaction spend;
+    spend.vin.emplace_back(COutPoint{Txid::FromUint256(uint256{5}), 0});
+    spend.vout.emplace_back(800, script);
+    block.vtx.push_back(MakeTransactionRef(spend));
+    BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, undo));
+    undo.vtxundo.resize(1);
+    undo.vtxundo[0].vprevout.emplace_back(CTxOut{1000, script}, height, false);
+    undo.vtxundo[0].vprevout[0].stake_eligible = 700;
+    BOOST_REQUIRE(numoneta::candidate::FeesFromUndo(block, undo));
+    BOOST_CHECK_EQUAL(*numoneta::candidate::FeesFromUndo(block, undo), 200);
+    DataStream bytes{};
+    bytes << undo;
+    CBlockUndo recovered;
+    bytes >> recovered;
+    BOOST_REQUIRE(numoneta::candidate::FeesFromUndo(block, recovered));
+    BOOST_CHECK_EQUAL(*numoneta::candidate::FeesFromUndo(block, recovered), 200);
+    recovered.vtxundo[0].vprevout[0].stake_eligible = 0;
+    recovered.vtxundo[0].vprevout[0].out.nValue = 799;
+    BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
+    recovered.vtxundo[0].vprevout.clear();
+    BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_stake_transfer_recovery)

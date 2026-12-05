@@ -2618,6 +2618,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     const auto& monetary_params = params.GetConsensus();
     if (state.IsValid() && monetary_params.numoneta_historical &&
         pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        const auto reconstructed_fees = numoneta::candidate::FeesFromUndo(block, blockundo);
+        if (!reconstructed_fees || *reconstructed_fees != nFees) {
+            state.Error("Numoneta reward fee provenance inconsistent with validated inputs");
+        }
         const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, monetary_params);
         const auto recipient = numoneta::candidate::DevelopmentScript(monetary_params);
         if (!reward || !recipient) {
@@ -4919,6 +4923,10 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
     if (forward && (block.vtx.empty() || !m_blockman.ReadBlockUndo(undo, *pindex) ||
                     undo.vtxundo.size() != block.vtx.size() - 1)) {
         LogError("Numoneta: missing or inconsistent undo during forward recovery\n");
+        return false;
+    }
+    if (forward && !numoneta::candidate::FeesFromUndo(block, undo)) {
+        LogError("Numoneta: cannot reconstruct reward fees during recovery\n");
         return false;
     }
     for (size_t i = 0; i < block.vtx.size(); ++i) {
