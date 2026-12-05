@@ -88,6 +88,8 @@ std::optional<Coin> CCoinsViewCache::GetCoin(const COutPoint& outpoint) const
 
 void CCoinsViewCache::AddCoin(const COutPoint &outpoint, Coin&& coin, bool possible_overwrite) {
     assert(!coin.IsSpent());
+    if (!coin.ValidStakeEligibility())
+        throw std::logic_error("Invalid Numoneta staking provenance");
     if (coin.out.scriptPubKey.IsUnspendable()) return;
     CCoinsMap::iterator it;
     bool inserted;
