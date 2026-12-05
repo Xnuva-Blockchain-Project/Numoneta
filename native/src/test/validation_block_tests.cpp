@@ -36,6 +36,31 @@ struct MinerTestingSetup : public RegTestingSetup {
 
 BOOST_FIXTURE_TEST_SUITE(validation_block_tests, MinerTestingSetup)
 
+BOOST_AUTO_TEST_CASE(contextual_genesis_identity)
+{
+    LOCK(cs_main);
+    const auto& genesis = Params().GenesisBlock();
+    BlockValidationState valid;
+    BOOST_CHECK(ContextualCheckBlock(genesis, valid, *m_node.chainman, nullptr));
+    BOOST_CHECK(valid.IsValid());
+
+    CBlock altered_header{genesis};
+    ++altered_header.nNonce;
+    BlockValidationState bad_header;
+    BOOST_CHECK(!ContextualCheckBlock(altered_header, bad_header, *m_node.chainman, nullptr));
+    BOOST_CHECK_EQUAL(bad_header.GetRejectReason(), "bad-genesis-identity");
+
+    CBlock altered_witness{genesis};
+    CMutableTransaction tx{*altered_witness.vtx.at(0)};
+    tx.vin.at(0).scriptWitness.stack = {{1}};
+    altered_witness.vtx[0] = MakeTransactionRef(std::move(tx));
+    BOOST_REQUIRE(altered_witness.GetHash() == genesis.GetHash());
+    BlockValidationState bad_witness;
+    BOOST_CHECK(!ContextualCheckBlock(altered_witness, bad_witness, *m_node.chainman, nullptr));
+    BOOST_CHECK_EQUAL(bad_witness.GetRejectReason(), "bad-genesis-transaction");
+}
+
+
 struct TestSubscriber final : public CValidationInterface {
     uint256 m_expected_tip;
 
