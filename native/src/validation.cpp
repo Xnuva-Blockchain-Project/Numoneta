@@ -4351,6 +4351,90 @@ bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, cons
     return true;
 }
 
+// Adapt ASV-P06J.3D.2: use existing native undo, contextual validation
+// and a disposable CoinsViewOverlay. This does not admit new side branches,
+// introduce a stake proof type, change chain selection, or activate staking.
+std::unique_ptr<CoinsViewOverlay> Chainstate::ReconstructNumonetaParentView(
+    const CBlockIndex& parent, size_t max_steps, size_t max_cache_bytes,
+    BlockValidationState& state)
+{
+    AssertLockHeld(cs_main);
+    const auto unavailable = [&](const char* reason) {
+        state.Error(reason);
+        return std::unique_ptr<CoinsViewOverlay>{};
+    };
+    const auto* tip = m_chain.Tip();
+    if (!tip || !parent.phashBlock ||
+        m_blockman.LookupBlockIndex(parent.GetBlockHash()) != &parent ||
+        !parent.IsValid(BLOCK_VALID_SCRIPTS) ||
+        CoinsTip().GetBestBlock() != tip->GetBlockHash()) {
+        return unavailable("Numoneta: authenticated parent context unavailable");
+    }
+    const auto* fork = m_chain.FindFork(&parent);
+    if (!fork || !fork->IsValid(BLOCK_VALID_SCRIPTS)) {
+        return unavailable("Numoneta: authenticated fork context unavailable");
+    }
+    const size_t rollback = static_cast<size_t>(tip->nHeight - fork->nHeight);
+    const size_t replay = static_cast<size_t>(parent.nHeight - fork->nHeight);
+    if (rollback > max_steps || replay > max_steps - rollback) {
+        return unavailable("Numoneta: parent reconstruction step budget exhausted");
+    }
+    auto view = std::make_unique<CoinsViewOverlay>(&CoinsTip());
+    for (const auto* p = tip; p != fork; p = p->pprev) {
+        if (!p->pprev || (p->nStatus & BLOCK_HAVE_MASK) != BLOCK_HAVE_MASK ||
+            view->GetBestBlock() != p->GetBlockHash()) {
+            return unavailable("Numoneta: parent reconstruction undo unavailable");
+        }
+        CBlock block;
+        if (!m_blockman.ReadBlock(block, *p) || block.GetHash() != p->GetBlockHash() ||
+            DisconnectBlock(block, p, *view) != DISCONNECT_OK) {
+            return unavailable("Numoneta: parent reconstruction undo failed");
+        }
+        if (view->DynamicMemoryUsage() > max_cache_bytes) {
+            return unavailable("Numoneta: parent reconstruction cache budget exhausted");
+        }
+    }
+    std::vector<const CBlockIndex*> path;
+    path.reserve(replay);
+    for (const auto* p = &parent; p != fork; p = p->pprev) path.push_back(p);
+    for (auto it = path.rbegin(); it != path.rend(); ++it) {
+        const auto& index = **it;
+        if (!index.pprev || !index.IsValid(BLOCK_VALID_SCRIPTS) ||
+            !(index.nStatus & BLOCK_HAVE_DATA) ||
+            view->GetBestBlock() != index.pprev->GetBlockHash()) {
+            return unavailable("Numoneta: authenticated side-branch replay data unavailable");
+        }
+        CBlock block;
+        if (!m_blockman.ReadBlock(block, index) || block.GetHash() != index.GetBlockHash()) {
+            return unavailable("Numoneta: side-branch replay identity mismatch");
+        }
+        BlockValidationState replay_state;
+        if (!CheckBlock(block, replay_state, m_chainman.GetConsensus(), true, true) ||
+            !ContextualCheckBlockHeader(block, replay_state, m_blockman, m_chainman, index.pprev, true) ||
+            !ContextualCheckBlock(block, replay_state, m_chainman, index.pprev)) {
+            return unavailable("Numoneta: stored side-branch validation failed");
+        }
+        CBlockIndex scratch{block};
+        const uint256 hash = block.GetHash();
+        scratch.phashBlock = &hash;
+        scratch.pprev = index.pprev;
+        scratch.nHeight = index.nHeight;
+        scratch.nChainWork = index.nChainWork;
+        scratch.BuildSkip();
+        if (!ConnectBlock(block, replay_state, &scratch, *view, /*fJustCheck=*/true)) {
+            return unavailable("Numoneta: stored side-branch connection failed");
+        }
+        view->SetBestBlock(hash);
+        if (view->DynamicMemoryUsage() > max_cache_bytes) {
+            return unavailable("Numoneta: parent reconstruction cache budget exhausted");
+        }
+    }
+    if (view->GetBestBlock() != parent.GetBlockHash() || view->DynamicMemoryUsage() > max_cache_bytes) {
+        return unavailable("Numoneta: reconstructed parent view mismatch or budget exhausted");
+    }
+    return view;
+}
+
 bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValidationState& state, CBlockIndex** ppindex, bool min_pow_checked)
 {
     AssertLockHeld(cs_main);

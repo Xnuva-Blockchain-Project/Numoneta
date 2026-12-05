@@ -786,6 +786,13 @@ public:
     bool ConnectBlock(const CBlock& block, BlockValidationState& state, CBlockIndex* pindex,
                       CCoinsViewCache& view, bool fJustCheck = false) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
+    // Reconstruct a previously validated parent in a disposable overlay.
+    // Hold cs_main throughout the lifetime. Never flush to the active view.
+    // Bounds are local work limits, not new consensus rules.
+    std::unique_ptr<CoinsViewOverlay> ReconstructNumonetaParentView(
+        const CBlockIndex& parent, size_t max_steps, size_t max_cache_bytes,
+        BlockValidationState& state) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
     // Apply the effects of a block disconnection on the UTXO set.
     bool DisconnectTip(BlockValidationState& state, DisconnectedBlockTransactions* disconnectpool) EXCLUSIVE_LOCKS_REQUIRED(cs_main, m_mempool->cs);
 

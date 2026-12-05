@@ -66,6 +66,43 @@ BOOST_AUTO_TEST_CASE(validation_chainstate_resize_caches)
     }
 }
 
+// Adapt the Asveru native parent-view fixture; no synthetic PoS acceptance.
+BOOST_FIXTURE_TEST_CASE(numoneta_parent_view_rollback_is_disposable, TestChain100Setup)
+{
+    LOCK(cs_main);
+    auto& manager = *Assert(m_node.chainman);
+    auto& chainstate = manager.ActiveChainstate();
+    const auto* tip = chainstate.m_chain.Tip();
+    BOOST_REQUIRE(tip);
+    BOOST_REQUIRE(tip->pprev);
+    const auto tip_hash = tip->GetBlockHash();
+    BlockValidationState direct_state;
+    auto direct = chainstate.ReconstructNumonetaParentView(*tip, 0, 64 * 1024 * 1024, direct_state);
+    BOOST_REQUIRE(direct);
+    BOOST_CHECK(direct->GetBestBlock() == tip_hash);
+    direct.reset();
+    BlockValidationState limited_state;
+    BOOST_CHECK(!chainstate.ReconstructNumonetaParentView(*tip->pprev, 0, 64 * 1024 * 1024, limited_state));
+    BOOST_CHECK(limited_state.IsError());
+    CBlock block;
+    BOOST_REQUIRE(manager.m_blockman.ReadBlock(block, *tip));
+    const COutPoint created{block.vtx.at(0)->GetHash(), 0};
+    BOOST_REQUIRE(chainstate.CoinsTip().HaveCoin(created));
+    BlockValidationState rollback_state;
+    auto view = chainstate.ReconstructNumonetaParentView(*tip->pprev, 1, 64 * 1024 * 1024, rollback_state);
+    BOOST_REQUIRE(view);
+    BOOST_CHECK(view->GetBestBlock() == tip->pprev->GetBlockHash());
+    BOOST_CHECK(!view->HaveCoin(created));
+    BOOST_CHECK(chainstate.CoinsTip().HaveCoin(created));
+    BOOST_CHECK(chainstate.CoinsTip().GetBestBlock() == tip_hash);
+    view.reset();
+    BOOST_CHECK(chainstate.m_chain.Tip() == tip);
+    CBlockIndex unknown;
+    BlockValidationState unknown_state;
+    BOOST_CHECK(!chainstate.ReconstructNumonetaParentView(unknown, 1, 64 * 1024 * 1024, unknown_state));
+    BOOST_CHECK(unknown_state.IsError());
+}
+
 BOOST_FIXTURE_TEST_CASE(connect_tip_does_not_cache_inputs_on_failed_connect, TestChain100Setup)
 {
     Chainstate& chainstate{Assert(m_node.chainman)->ActiveChainstate()};
