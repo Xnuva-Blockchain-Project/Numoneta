@@ -120,7 +120,13 @@ int main()
         Require(chain->Base58Prefix(CChainParams::SECRET_KEY) == std::vector<unsigned char>{193}, "key prefix");
         Require(params.nMinimumChainWork.IsNull() && params.defaultAssumeValid.IsNull(), "donor trust anchor");
         Require(params.DifficultyAdjustmentInterval() == 10, "historical interval");
-        Require(MAX_MONEY == 200000000LL * COIN && MoneyRange(MAX_MONEY) && !MoneyRange(MAX_MONEY+1), "historical amount range");
+        Require(HISTORICAL_MAX_MONEY == 200000000LL * COIN, "historical amount range");
+        Require(MAX_MONEY == 555000000LL * COIN && MoneyRange(MAX_MONEY) && !MoneyRange(MAX_MONEY+1), "forward amount envelope");
+        Require(MoneyLimitForHeight(true, false, 175169) == HISTORICAL_MAX_MONEY, "locked client limit");
+        Require(MoneyLimitForHeight(true, true, 175168) == HISTORICAL_MAX_MONEY, "historical boundary limit");
+        Require(MoneyLimitForHeight(true, true, 175169) == MAX_MONEY, "forward boundary limit");
+        Require(!xnuva::amount::InRange(HISTORICAL_MAX_MONEY+1, MoneyLimitForHeight(true, true, 175168)), "historical oversize rejected");
+        Require(xnuva::amount::InRange(HISTORICAL_MAX_MONEY+1, MoneyLimitForHeight(true, true, 175169)), "forward range admitted");
         Require(COINBASE_MATURITY == 20, "historical maturity");
         using xnuva::consensus_pow::PoWAlgorithm;
         Require(numoneta::RANDOMX_ACTIVATION_HEIGHT == 175169, "fixed revival height");
