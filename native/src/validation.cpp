@@ -4189,9 +4189,33 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
  *  in ConnectBlock().
  *  Note that -reindex-chainstate skips the validation that happens here!
  */
-static bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, const ChainstateManager& chainman, const CBlockIndex* pindexPrev)
+bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, const ChainstateManager& chainman, const CBlockIndex* pindexPrev)
 {
-    const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
+    // Genesis has no predecessor. Validate its pinned identity
+    // without applying rules that require a previous block.
+    if (pindexPrev == nullptr) {
+        const auto& genesis = chainman.GetParams().GenesisBlock();
+
+        if (block.GetHash() != genesis.GetHash() ||
+            block.vtx.size() != genesis.vtx.size()) {
+            return state.Invalid(
+                BlockValidationResult::BLOCK_CONSENSUS,
+                "bad-genesis-identity");
+        }
+
+        for (size_t i = 0; i < block.vtx.size(); ++i) {
+            if (block.vtx[i]->GetWitnessHash() !=
+                genesis.vtx[i]->GetWitnessHash()) {
+                return state.Invalid(
+                    BlockValidationResult::BLOCK_CONSENSUS,
+                    "bad-genesis-transaction");
+            }
+        }
+
+        return true;
+    }
+
+    const int nHeight = pindexPrev->nHeight + 1;
 
     // Enforce BIP113 (Median Time Past).
     bool enforce_locktime_median_time_past{false};
