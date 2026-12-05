@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <numoneta/historical.hpp>
+#include <numoneta/policy.hpp>
 #include <consensus/amount_arithmetic.h>
 
 /** Amount in satoshis (Can be negative) */
@@ -25,8 +26,17 @@ static constexpr CAmount COIN = 100000000;
  * critical; in unusual circumstances like a(nother) overflow bug that allowed
  * for the creation of coins out of thin air modification could lead to a fork.
  * */
-// Historical monetary range only; revival issuance caps will be enforced separately.
-static constexpr CAmount MAX_MONEY = numoneta::historical::MAX_MONEY;
+// Context-free storage, wallet and transaction envelope. This is not an
+// issuance authorisation. Historical block connection retains the exact old
+// bound; forward issuance remains separately limited by ordinary and HRR rules.
+static constexpr CAmount HISTORICAL_MAX_MONEY = numoneta::historical::MAX_MONEY;
+static constexpr CAmount MAX_MONEY = numoneta::profundus::CAP;
+static_assert(MAX_MONEY >= HISTORICAL_MAX_MONEY);
+inline constexpr CAmount MoneyLimitForHeight(bool historical_network, bool forward_enabled, int height) noexcept
+{
+    return historical_network && (!forward_enabled || height <= numoneta::historical::TIP_HEIGHT)
+        ? HISTORICAL_MAX_MONEY : MAX_MONEY;
+}
 static_assert(COIN == numoneta::historical::COIN);
 inline bool MoneyRange(const CAmount& nValue) { return xnuva::amount::InRange(nValue, MAX_MONEY); }
 
