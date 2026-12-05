@@ -9,6 +9,22 @@
 #include <primitives/transaction.h>
 #include <consensus/validation.h>
 
+bool CheckTransactionAmounts(const CTransaction& tx, TxValidationState& state, CAmount limit)
+{
+    // Check for negative or overflow output values (see CVE-2010-5139)
+    switch (xnuva::tx::CheckOutputAmounts(tx.vout, [](const CTxOut& out) { return out.nValue; }, limit)) {
+    case xnuva::tx::OutputResult::negative:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-negative");
+    case xnuva::tx::OutputResult::individual_limit:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-toolarge");
+    case xnuva::tx::OutputResult::total_limit:
+        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-txouttotal-toolarge");
+    case xnuva::tx::OutputResult::valid:
+        break;
+    }
+    return true;
+}
+
 bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
 {
     // Basic checks that don't depend on any context
@@ -21,17 +37,7 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
         return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-oversize");
     }
 
-    // Check for negative or overflow output values (see CVE-2010-5139)
-    switch (xnuva::tx::CheckOutputAmounts(tx.vout, [](const CTxOut& out) { return out.nValue; }, MAX_MONEY)) {
-    case xnuva::tx::OutputResult::negative:
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-negative");
-    case xnuva::tx::OutputResult::individual_limit:
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-toolarge");
-    case xnuva::tx::OutputResult::total_limit:
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-txouttotal-toolarge");
-    case xnuva::tx::OutputResult::valid:
-        break;
-    }
+    if (!CheckTransactionAmounts(tx, state, MAX_MONEY)) return false;
 
     // Check for duplicate inputs (see CVE-2018-17144)
     // While Consensus::CheckTxInputs does check if all inputs of a tx are available, and UpdateCoins marks all inputs
