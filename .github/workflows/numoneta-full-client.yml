@@ -56,6 +56,9 @@ jobs:
       - name: Verify contextual genesis identity and witness mutation
         run: |
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=validation_block_tests/contextual_genesis_identity --log_level=test_suite
+      - name: Verify historical and revival transaction amount boundaries
+        run: |
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=validation_block_tests/numoneta_transaction_amount_transition --log_level=test_suite
       - name: Verify names without starting a public node
         run: |
           /tmp/numt-full/bin/numonetad --version
