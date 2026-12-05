@@ -6,6 +6,7 @@
 
 #include <chainparams.h>
 #include <consensus/merkle.h>
+#include <consensus/tx_check.h>
 #include <consensus/validation.h>
 #include <node/miner.h>
 #include <pow.h>
@@ -35,6 +36,29 @@ struct MinerTestingSetup : public RegTestingSetup {
 } // namespace validation_block_tests
 
 BOOST_FIXTURE_TEST_SUITE(validation_block_tests, MinerTestingSetup)
+
+BOOST_AUTO_TEST_CASE(numoneta_transaction_amount_transition)
+{
+    const auto historical = MoneyLimitForHeight(true, true, numoneta::historical::TIP_HEIGHT);
+    const auto revival = MoneyLimitForHeight(true, true, numoneta::historical::TIP_HEIGHT + 1);
+    BOOST_CHECK_EQUAL(historical, HISTORICAL_MAX_MONEY);
+    BOOST_CHECK_EQUAL(revival, MAX_MONEY);
+    BOOST_CHECK_EQUAL(MoneyLimitForHeight(true, false, numoneta::historical::TIP_HEIGHT + 1), historical);
+    CMutableTransaction tx;
+    tx.vout.emplace_back(historical, CScript{} << OP_TRUE);
+    tx.vout.emplace_back(1, CScript{} << OP_TRUE);
+    TxValidationState old_state;
+    BOOST_CHECK(!CheckTransactionAmounts(CTransaction{tx}, old_state, historical));
+    BOOST_CHECK_EQUAL(old_state.GetRejectReason(), "bad-txns-txouttotal-toolarge");
+    TxValidationState forward_state;
+    BOOST_CHECK(CheckTransactionAmounts(CTransaction{tx}, forward_state, revival));
+    BOOST_CHECK_EQUAL(CTransaction{tx}.GetValueOut(), historical + 1);
+    tx.vout[0].nValue = revival + 1;
+    TxValidationState excessive;
+    BOOST_CHECK(!CheckTransactionAmounts(CTransaction{tx}, excessive, revival));
+    BOOST_CHECK_EQUAL(excessive.GetRejectReason(), "bad-txns-vout-toolarge");
+}
+
 
 BOOST_AUTO_TEST_CASE(contextual_genesis_identity)
 {
