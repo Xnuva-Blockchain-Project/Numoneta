@@ -40,6 +40,9 @@ jobs:
           for flag in NUMONETA_COMPILE_ONLY NUMONETA_REPLAY_LINK_ONLY NUMONETA_QUANTUM_LAB; do
             grep -Ex "$flag:BOOL=OFF" /tmp/numt-full/CMakeCache.txt
           done
+      - name: Generate shared GUI localisation before native compilation
+        run: |
+          cmake --build /tmp/numt-full --target src/qt/localisation/bitcoinqt/translations.cpp -j2
       - name: Build real client binaries and native tests
         run: |
           cmake --build /tmp/numt-full --target bitcoin bitcoind bitcoin-cli bitcoin-qt bitcoin-wallet test_bitcoin -j2
