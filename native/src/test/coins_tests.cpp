@@ -27,6 +27,8 @@ using namespace util::hex_literals;
 
 int ApplyTxInUndo(Coin&& undo, CCoinsViewCache& view, const COutPoint& out);
 void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txundo, int nHeight);
+bool UpdateCoinsWithEligibility(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo& undo, int height);
+bool ReplayCoinsWithEligibility(const CTransaction& tx, CCoinsViewCache& inputs, const CTxUndo& undo, int height);
 
 namespace
 {
@@ -519,6 +521,65 @@ BOOST_FIXTURE_TEST_CASE(updatecoins_simulation_test, UpdateTest)
 
     // Verify coverage.
     BOOST_CHECK(spent_a_duplicate_coinbase);
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_stake_transfer_recovery)
+{
+    constexpr int boundary = numoneta::historical::TIP_HEIGHT;
+    const COutPoint eligible_input{Txid::FromUint256(uint256{3}), 0};
+    const COutPoint historical_input{Txid::FromUint256(uint256{4}), 0};
+    const CScript script = CScript{} << OP_TRUE;
+    Coin eligible{CTxOut{1000, script}, boundary + 1, false};
+    eligible.stake_eligible = 700;
+    Coin historical{CTxOut{400, script}, boundary, false};
+
+    CMutableTransaction mutable_tx;
+    mutable_tx.vin.emplace_back(eligible_input);
+    mutable_tx.vin.emplace_back(historical_input);
+    mutable_tx.vout.emplace_back(500, script);
+    mutable_tx.vout.emplace_back(800, script);
+    const CTransaction tx{mutable_tx};
+    const COutPoint first{tx.GetHash(), 0};
+    const COutPoint second{tx.GetHash(), 1};
+    CCoinsView base;
+    CCoinsViewCache live{&base};
+    live.AddCoin(eligible_input, Coin{eligible}, false);
+    live.AddCoin(historical_input, Coin{historical}, false);
+    CTxUndo undo;
+    BOOST_REQUIRE(UpdateCoinsWithEligibility(tx, live, undo, boundary + 2));
+    BOOST_CHECK(!live.HaveCoin(eligible_input));
+    BOOST_CHECK(!live.HaveCoin(historical_input));
+    BOOST_CHECK_EQUAL(live.AccessCoin(first).stake_eligible, 500);
+    BOOST_CHECK_EQUAL(live.AccessCoin(second).stake_eligible, 200);
+
+    DataStream bytes{};
+    bytes << undo;
+    CTxUndo restored;
+    bytes >> restored;
+    BOOST_REQUIRE_EQUAL(restored.vprevout.size(), 2U);
+    BOOST_CHECK_EQUAL(restored.vprevout[0].stake_eligible, 700);
+    BOOST_CHECK_EQUAL(restored.vprevout[1].stake_eligible, 0);
+
+    // Simulate an interrupted batch: the first input has already been spent
+    // and a stale version of the first output is present.
+    CCoinsViewCache recovered{&base};
+    recovered.AddCoin(historical_input, Coin{historical}, false);
+    recovered.AddCoin(first, Coin{tx.vout[0], boundary + 2, false}, false);
+    BOOST_REQUIRE(ReplayCoinsWithEligibility(tx, recovered, restored, boundary + 2));
+    BOOST_CHECK(!recovered.HaveCoin(eligible_input));
+    BOOST_CHECK(!recovered.HaveCoin(historical_input));
+    BOOST_CHECK(recovered.AccessCoin(first) == live.AccessCoin(first));
+    BOOST_CHECK(recovered.AccessCoin(second) == live.AccessCoin(second));
+    // Reapplying the recovery is idempotent.
+    BOOST_REQUIRE(ReplayCoinsWithEligibility(tx, recovered, restored, boundary + 2));
+    BOOST_CHECK(recovered.AccessCoin(first) == live.AccessCoin(first));
+    BOOST_CHECK(recovered.AccessCoin(second) == live.AccessCoin(second));
+
+    CTxUndo incomplete;
+    BOOST_CHECK(!ReplayCoinsWithEligibility(tx, recovered, incomplete, boundary + 2));
+    BOOST_CHECK(!ReplayCoinsWithEligibility(tx, recovered, restored, boundary));
+    BOOST_CHECK(recovered.AccessCoin(first) == live.AccessCoin(first));
+    BOOST_CHECK(recovered.AccessCoin(second) == live.AccessCoin(second));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_stake_eligibility_persistence)
