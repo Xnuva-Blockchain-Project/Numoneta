@@ -61,7 +61,7 @@ jobs:
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=validation_block_tests/numoneta_transaction_amount_transition --log_level=test_suite
       - name: Verify native UTXO provenance persistence and undo
         run: |
-          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_stake_eligibility_persistence,coins_tests/ccoins_serialization --log_level=test_suite
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_stake_eligibility_persistence,coins_tests/ccoins_serialization,coins_tests/numoneta_stake_transfer_recovery --log_level=test_suite
       - name: Verify names without starting a public node
         run: |
           /tmp/numt-full/bin/numonetad --version
