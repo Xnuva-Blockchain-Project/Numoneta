@@ -141,14 +141,24 @@ void CCoinsViewCache::EmplaceCoinInternalDANGER(COutPoint&& outpoint, Coin&& coi
     }
 }
 
-void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, bool check_for_overwrite) {
+void AddCoins(CCoinsViewCache& cache, const CTransaction &tx, int nHeight, bool check_for_overwrite,
+              std::span<const CAmount> stake_eligibility) {
+    if (!stake_eligibility.empty() && stake_eligibility.size() != tx.vout.size())
+        throw std::logic_error("Numoneta eligibility/output count mismatch");
+    for (size_t i = 0; i < stake_eligibility.size(); ++i) {
+        if (stake_eligibility[i] < 0 || stake_eligibility[i] > tx.vout[i].nValue ||
+            (stake_eligibility[i] > 0 && nHeight <= numoneta::historical::TIP_HEIGHT))
+            throw std::logic_error("Invalid Numoneta output eligibility");
+    }
     bool fCoinbase = tx.IsCoinBase();
     const Txid& txid = tx.GetHash();
     for (size_t i = 0; i < tx.vout.size(); ++i) {
         bool overwrite = check_for_overwrite ? cache.HaveCoin(COutPoint(txid, i)) : fCoinbase;
         // Coinbase transactions can always be overwritten, in order to correctly
         // deal with the pre-BIP30 occurrences of duplicate coinbase transactions.
-        cache.AddCoin(COutPoint(txid, i), Coin(tx.vout[i], nHeight, fCoinbase), overwrite);
+        Coin coin{tx.vout[i], nHeight, fCoinbase};
+        if (!stake_eligibility.empty()) coin.stake_eligible = stake_eligibility[i];
+        cache.AddCoin(COutPoint(txid, i), std::move(coin), overwrite);
     }
 }
 
