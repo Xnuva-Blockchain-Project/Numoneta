@@ -60,7 +60,10 @@ BOOST_FIXTURE_TEST_CASE(coinstatsindex_initial_sync, TestChain100Setup)
         LOCK(cs_main);
         new_block_index = m_node.chainman->ActiveChain().Tip();
     }
-    BOOST_CHECK(coin_stats_index.LookUpStats(*new_block_index));
+    const auto stats = coin_stats_index.LookUpStats(*new_block_index);
+    BOOST_REQUIRE(stats);
+    // Ordinary regtest is not the authenticated Numoneta historical anchor.
+    BOOST_CHECK(!stats->numoneta_ordinary_issued);
 
     BOOST_CHECK(block_index != new_block_index);
 

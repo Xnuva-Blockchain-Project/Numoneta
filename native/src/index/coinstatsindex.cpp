@@ -17,6 +17,7 @@
 #include <interfaces/chain.h>
 #include <interfaces/types.h>
 #include <kernel/coinstats.h>
+#include <numoneta/eligibility_policy.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/script.h>
@@ -41,6 +42,13 @@ using kernel::GetBogoSize;
 using kernel::RemoveCoinHash;
 
 static constexpr uint8_t DB_MUHASH{'M'};
+// Same native CoinStatsIndex database and commit/rewind lifecycle; a separate
+// hash-keyed record leaves historical height/hash record serialization intact.
+static constexpr uint8_t DB_NUMONETA_ORDINARY_ISSUED{'N'};
+static auto NumonetaIssuanceKey(const uint256& hash)
+{
+    return std::make_pair(DB_NUMONETA_ORDINARY_ISSUED, hash);
+}
 
 namespace {
 
@@ -108,7 +116,35 @@ CoinStatsIndex::CoinStatsIndex(std::unique_ptr<interfaces::Chain> chain, size_t 
 
 bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
 {
-    const CAmount block_subsidy{GetBlockSubsidy(block.height, Params().GetConsensus())};
+    const auto& consensus = Params().GetConsensus();
+    std::optional<CAmount> ordinary_issued;
+    if (consensus.numoneta_historical && block.height >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        // Only previously indexed, validated parent data may supply the
+        // cumulative value. A missing record (e.g. an older index) requires
+        // index reconstruction; neither the UTXO balance nor scheduled subsidy
+        // may silently substitute for actual issuance.
+        CAmount parent_issued;
+        if (!block.prev_hash || m_current_block_hash != *block.prev_hash ||
+            !m_db->Read(NumonetaIssuanceKey(*block.prev_hash), parent_issued) ||
+            !block.data || !block.undo_data || block.data->vtx.empty()) {
+            LogError("Numoneta: ordinary issuance parent evidence missing; rebuild coin statistics index");
+            return false;
+        }
+        const auto fees = numoneta::candidate::FeesFromUndo(*block.data, *block.undo_data);
+        const auto reward = numoneta::candidate::ForwardReward(block.height, consensus);
+        const auto recipient = numoneta::candidate::DevelopmentScript(consensus);
+        if (fees && reward && recipient) {
+            const auto claim = numoneta::candidate::AccountMiningClaim(
+                *block.data->vtx[0], *reward, *recipient, *fees);
+            if (claim) ordinary_issued = numoneta::candidate::AccumulateMiningIssuance(
+                parent_issued, *claim, *reward);
+        }
+        if (!ordinary_issued) {
+            LogError("Numoneta: cannot reconstruct ordinary issuance for validated block");
+            return false;
+        }
+    }
+    const CAmount block_subsidy{GetBlockSubsidy(block.height, consensus)};
     m_total_subsidy += block_subsidy;
 
     // Ignore genesis block
@@ -210,7 +246,19 @@ bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
 
     // Intentionally do not update DB_MUHASH here so it stays in sync with
     // DB_BEST_BLOCK, and the index is not corrupted if there is an unclean shutdown.
-    m_db->Write(index_util::DBHeightKey(block.height), value);
+    // The agreed historical starting amount is not derived from the UTXO
+    // sum. Require the exact adopted tip AND the archival balance check before
+    // recording that baseline. Full historical replay/digest qualification is
+    // still a separate release gate.
+    if (consensus.numoneta_historical && block.height == numoneta::historical::TIP_HEIGHT &&
+        block.hash.GetHex() == numoneta::historical::TIP &&
+        m_total_amount == numoneta::profundus::HISTORICAL) {
+        ordinary_issued = numoneta::profundus::HISTORICAL;
+    }
+    CDBBatch batch(*m_db);
+    batch.Write(index_util::DBHeightKey(block.height), value);
+    if (ordinary_issued) batch.Write(NumonetaIssuanceKey(block.hash), *ordinary_issued);
+    m_db->WriteBatch(batch);
     return true;
 }
 
@@ -256,6 +304,14 @@ std::optional<CCoinsStats> CoinStatsIndex::LookUpStats(const CBlockIndex& block_
     stats.total_unspendables_bip30 = entry.total_unspendables_bip30;
     stats.total_unspendables_scripts = entry.total_unspendables_scripts;
     stats.total_unspendables_unclaimed_rewards = entry.total_unspendables_unclaimed_rewards;
+    CAmount ordinary_issued;
+    if (Params().GetConsensus().numoneta_historical &&
+        block_index.nHeight >= numoneta::historical::TIP_HEIGHT &&
+        m_db->Read(NumonetaIssuanceKey(block_index.GetBlockHash()), ordinary_issued) &&
+        ordinary_issued >= numoneta::profundus::HISTORICAL &&
+        ordinary_issued <= numoneta::profundus::ORDINARY_CAP) {
+        stats.numoneta_ordinary_issued = ordinary_issued;
+    }
 
     return stats;
 }

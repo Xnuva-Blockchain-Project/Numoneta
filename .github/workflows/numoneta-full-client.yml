@@ -74,6 +74,10 @@ jobs:
         run: |
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_mining_reward_fees_first --log_level=test_suite
           runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_mining_claim_accounting --log_level=test_suite
+      - name: Verify Numoneta cumulative issuance and existing native index
+        run: |
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coins_tests/numoneta_cumulative_mining_issuance --log_level=test_suite
+          runuser -u numtqualification -- /tmp/numt-full/bin/test_bitcoin --run_test=coinstatsindex_tests --log_level=test_suite
       - name: Verify names without starting a public node
         run: |
           /tmp/numt-full/bin/numonetad --version

@@ -50,6 +50,9 @@ struct CCoinsStats {
 
     //! Total cumulative amount of block subsidies up to and including this block
     CAmount total_subsidy{0};
+    //! Numoneta-only anchor-based actual ordinary PoW issuance audit.
+    //! Absent for older/unqualified indexes; not UTXO supply or consensus state.
+    std::optional<CAmount> numoneta_ordinary_issued;
     //! The unspendable coinbase amount from the genesis block
     CAmount total_unspendables_genesis_block{0};
     //! The two unspendable coinbase outputs total amount caused by BIP30

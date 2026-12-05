@@ -615,6 +615,52 @@ BOOST_AUTO_TEST_CASE(numoneta_mining_claim_accounting)
     BOOST_CHECK(!AccountMiningClaim(CTransaction{cb}, *exhausted, dev, 10));
 }
 
+BOOST_AUTO_TEST_CASE(numoneta_cumulative_mining_issuance)
+{
+    using namespace numoneta::candidate;
+    using namespace numoneta::profundus;
+    constexpr int height = numoneta::RANDOMX_ACTIVATION_HEIGHT;
+    const CScript miner = CScript{} << OP_TRUE;
+    const CScript dev = CScript{} << OP_2;
+    const auto first = OrdinarySubsidy(height, HISTORICAL, 100);
+    const auto second = OrdinarySubsidy(height + 1, HISTORICAL + 100, 100);
+    BOOST_REQUIRE(first);
+    BOOST_REQUIRE(second);
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vout = {CTxOut{55, miner}, CTxOut{5, dev}};
+    const auto partial = AccountMiningClaim(CTransaction{cb}, *first, dev, 10);
+    BOOST_REQUIRE(partial);
+    const auto parent = AccumulateMiningIssuance(HISTORICAL, *partial, *first);
+    BOOST_REQUIRE(parent);
+    BOOST_CHECK_EQUAL(*parent, HISTORICAL + 50);
+    cb.vout = {CTxOut{105, miner}, CTxOut{5, dev}};
+    const auto full = AccountMiningClaim(CTransaction{cb}, *second, dev, 10);
+    BOOST_REQUIRE(full);
+    const auto next = AccumulateMiningIssuance(*parent, *full, *second);
+    BOOST_REQUIRE(next);
+    BOOST_CHECK_EQUAL(*next, HISTORICAL + 150);
+    // Same parent, different actual claim: never carry a detached branch's
+    // issuance total or replenish its scheduled subsidy allowance.
+    cb.vout = {CTxOut{5, miner}, CTxOut{5, dev}};
+    const auto alternate = AccountMiningClaim(CTransaction{cb}, *second, dev, 10);
+    BOOST_REQUIRE(alternate);
+    const auto fork = AccumulateMiningIssuance(*parent, *alternate, *second);
+    BOOST_REQUIRE(fork);
+    BOOST_CHECK_EQUAL(*fork, HISTORICAL + 55);
+    BOOST_CHECK(!AccumulateMiningIssuance(HISTORICAL - 1, *partial, *first));
+    BOOST_CHECK(!AccumulateMiningIssuance(HISTORICAL + 100, *partial, *first));
+    BOOST_CHECK(!AccumulateMiningIssuance(ORDINARY_CAP, *full, *second));
+    const auto exhausted = OrdinarySubsidy(height, ORDINARY_CAP, 0);
+    BOOST_REQUIRE(exhausted);
+    cb.vout = {CTxOut{10, miner}};
+    const auto fee_only = AccountMiningClaim(CTransaction{cb}, *exhausted, dev, 10);
+    BOOST_REQUIRE(fee_only);
+    const auto capped = AccumulateMiningIssuance(ORDINARY_CAP, *fee_only, *exhausted);
+    BOOST_REQUIRE(capped);
+    BOOST_CHECK_EQUAL(*capped, ORDINARY_CAP);
+}
+
 BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
 {
     const CScript script = CScript{} << OP_TRUE;

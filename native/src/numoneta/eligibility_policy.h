@@ -141,6 +141,30 @@ inline std::optional<MiningClaimAccounting> AccountMiningClaim(
         reward.split.public_reward - public_subsidy, spendable};
 }
 
+// Reuse the Asveru issuance contract's checked positive issuance model,
+// but respect Numoneta's mandatory development output and separate ordinary
+// allowance. The parent amount must come from authenticated branch data.
+// Scheduled allowance is an upper bound, never a replenishable balance.
+inline std::optional<CAmount> AccumulateMiningIssuance(
+    CAmount parent_issued, const MiningClaimAccounting& claim,
+    const OrdinaryReward& reward)
+{
+    using namespace profundus;
+    if (parent_issued < HISTORICAL || parent_issued > ORDINARY_CAP ||
+        reward.cumulative_ordinary < HISTORICAL ||
+        reward.cumulative_ordinary > ORDINARY_CAP ||
+        claim.public_subsidy < 0 || claim.public_subsidy > reward.split.public_reward ||
+        claim.development_subsidy != reward.split.development ||
+        claim.unclaimed_subsidy != reward.split.public_reward - claim.public_subsidy)
+        return std::nullopt;
+    const auto issued = xnuva::amount::CheckedAdd(
+        claim.public_subsidy, claim.development_subsidy, ORDINARY_CAP);
+    if (!issued) return std::nullopt;
+    const auto next = xnuva::amount::CheckedAdd(parent_issued, *issued, ORDINARY_CAP);
+    if (!next || *next > reward.cumulative_ordinary) return std::nullopt;
+    return next;
+}
+
 struct ProducerValues {
     profundus::Value producer;
     profundus::Value development;
