@@ -36,6 +36,7 @@ bool operator==(const Coin &a, const Coin &b) {
     if (a.IsSpent() && b.IsSpent()) return true;
     return a.fCoinBase == b.fCoinBase &&
            a.nHeight == b.nHeight &&
+           a.stake_eligible == b.stake_eligible &&
            a.out == b.out;
 }
 
@@ -518,6 +519,84 @@ BOOST_FIXTURE_TEST_CASE(updatecoins_simulation_test, UpdateTest)
 
     // Verify coverage.
     BOOST_CHECK(spent_a_duplicate_coinbase);
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_stake_eligibility_persistence)
+{
+    // Existing historical coin encoding is preserved byte-for-byte.
+    Coin legacy;
+    SpanReader{"97f23c835800816115944e077fe7c803cfa57f29b36bf87c1d35"_hex} >> legacy;
+    BOOST_CHECK_EQUAL(legacy.stake_eligible, 0);
+    DataStream legacy_bytes{};
+    legacy_bytes << legacy;
+    BOOST_CHECK_EQUAL(HexStr(legacy_bytes), "97f23c835800816115944e077fe7c803cfa57f29b36bf87c1d35");
+
+    Coin forward{CTxOut{1000, CScript{} << OP_TRUE},
+        numoneta::historical::TIP_HEIGHT + 1, false};
+    forward.stake_eligible = 700;
+    BOOST_REQUIRE(forward.ValidStakeEligibility());
+    DataStream encoded{};
+    encoded << forward;
+    Coin decoded;
+    encoded >> decoded;
+    BOOST_CHECK(encoded.empty());
+    BOOST_CHECK(decoded == forward);
+
+    CTxUndo undo;
+    undo.vprevout = {legacy, forward};
+    DataStream undo_bytes{};
+    undo_bytes << undo;
+    CTxUndo restored;
+    undo_bytes >> restored;
+    BOOST_REQUIRE_EQUAL(restored.vprevout.size(), 2U);
+    BOOST_CHECK(restored.vprevout[0] == legacy);
+    BOOST_CHECK(restored.vprevout[1] == forward);
+    BOOST_CHECK(undo_bytes.empty());
+
+    // Reject metadata that exceeds its output or attaches to historical value.
+    Coin invalid = forward;
+    invalid.stake_eligible = 1001;
+    BOOST_CHECK(!invalid.ValidStakeEligibility());
+    DataStream invalid_bytes{};
+    BOOST_CHECK_THROW(invalid_bytes << invalid, std::ios_base::failure);
+    invalid = legacy;
+    invalid.stake_eligible = 1;
+    BOOST_CHECK(!invalid.ValidStakeEligibility());
+    BOOST_CHECK_THROW(invalid_bytes << invalid, std::ios_base::failure);
+
+    // Use the actual LevelDB coins database, not a separate provenance store.
+    const auto path = m_args.GetDataDirBase() / "numoneta-stake-provenance";
+    const COutPoint key{Txid::FromUint256(uint256{1}), 0};
+    const uint256 best{2};
+    {
+        CCoinsViewDB db{{.path = path, .cache_bytes = 1 << 20, .wipe_data = true}, {}};
+        CCoinsViewCache cache{&db};
+        cache.AddCoin(key, Coin{forward}, false);
+        cache.SetBestBlock(best);
+        cache.Flush();
+    }
+    {
+        CCoinsViewDB db{{.path = path, .cache_bytes = 1 << 20}, {}};
+        CCoinsViewCache cache{&db};
+        const auto persisted = cache.GetCoin(key);
+        BOOST_REQUIRE(persisted);
+        BOOST_CHECK(*persisted == forward);
+        Coin spent;
+        BOOST_REQUIRE(cache.SpendCoin(key, &spent));
+        BOOST_CHECK(spent == forward);
+        BOOST_CHECK(!cache.HaveCoin(key));
+        // The same native restore path used by block disconnect.
+        ApplyTxInUndo(std::move(restored.vprevout[1]), cache, key);
+        BOOST_CHECK(cache.AccessCoin(key) == forward);
+        cache.SetBestBlock(best);
+        cache.Flush();
+    }
+    {
+        CCoinsViewDB db{{.path = path, .cache_bytes = 1 << 20}, {}};
+        const auto persisted = db.GetCoin(key);
+        BOOST_REQUIRE(persisted);
+        BOOST_CHECK(*persisted == forward);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(ccoins_serialization)
