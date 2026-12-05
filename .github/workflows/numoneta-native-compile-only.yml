@@ -32,7 +32,8 @@ jobs:
           if cmake -S native -B /tmp/numt-denied > /tmp/numt-denied.log 2>&1; then
             echo "Unexpected unrestricted configuration"; exit 1
           fi
-          grep -F 'use NUMONETA_COMPILE_ONLY' /tmp/numt-denied.log
+          cat /tmp/numt-denied.log
+          grep -F 'Select NUMONETA_FULL_CLIENT or the explicit compile-only diagnostic' /tmp/numt-denied.log
       - name: Configure object-only qualification
         run: |
           cmake -S native -B /tmp/numt-objects -G Ninja \
