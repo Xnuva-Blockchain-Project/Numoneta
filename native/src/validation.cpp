@@ -9,6 +9,7 @@
 #include <numoneta/historical.hpp>
 #include <numoneta/pow_policy.h>
 #include <numoneta/forward_policy.h>
+#include <numoneta/eligibility_policy.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -2036,6 +2037,39 @@ void UpdateCoins(const CTransaction& tx, CCoinsViewCache& inputs, CTxUndo &txund
     AddCoins(inputs, tx, nHeight);
 }
 
+// The staged forward transfer rule consumes the very same coins that will
+// be recorded in native undo. No eligible value is minted by this path.
+bool UpdateCoinsWithEligibility(const CTransaction& tx, CCoinsViewCache& inputs,
+                                CTxUndo& undo, int height)
+{
+    if (tx.IsCoinBase() || !undo.vprevout.empty() ||
+        height <= numoneta::historical::TIP_HEIGHT) return false;
+    undo.vprevout.reserve(tx.vin.size());
+    for (const auto& input : tx.vin) {
+        Coin coin;
+        if (!inputs.SpendCoin(input.prevout, &coin)) return false;
+        undo.vprevout.push_back(std::move(coin));
+    }
+    const auto eligibility = numoneta::candidate::TransferEligibility(tx, undo.vprevout);
+    if (!eligibility) return false;
+    AddCoins(inputs, tx, height, false, *eligibility);
+    return true;
+}
+
+// An interrupted LevelDB batch can already have removed some of these
+// inputs. Derive the same transfer from the checked native undo record,
+// not from the potentially partially applied chainstate.
+bool ReplayCoinsWithEligibility(const CTransaction& tx, CCoinsViewCache& inputs,
+                                const CTxUndo& undo, int height)
+{
+    if (height <= numoneta::historical::TIP_HEIGHT) return false;
+    const auto eligibility = numoneta::candidate::TransferEligibility(tx, undo.vprevout);
+    if (!eligibility) return false;
+    for (const auto& input : tx.vin) inputs.SpendCoin(input.prevout);
+    AddCoins(inputs, tx, height, true, *eligibility);
+    return true;
+}
+
 std::optional<std::pair<ScriptError, std::string>> CScriptCheck::operator()() {
     const CScript &scriptSig = ptxTo->vin[nIn].scriptSig;
     const CScriptWitness *witness = &ptxTo->vin[nIn].scriptWitness;
@@ -2561,7 +2595,17 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         if (i > 0) {
             blockundo.vtxundo.emplace_back();
         }
-        UpdateCoins(tx, view, i == 0 ? undoDummy : blockundo.vtxundo.back(), pindex->nHeight);
+        const auto& provenance_params = params.GetConsensus();
+        if (i > 0 && provenance_params.numoneta_historical &&
+            provenance_params.numoneta_forward &&
+            pindex->nHeight > numoneta::historical::TIP_HEIGHT) {
+            if (!UpdateCoinsWithEligibility(tx, view, blockundo.vtxundo.back(), pindex->nHeight)) {
+                state.Error("Numoneta transfer provenance inconsistent with validated inputs");
+                break;
+            }
+        } else {
+            UpdateCoins(tx, view, i == 0 ? undoDummy : blockundo.vtxundo.back(), pindex->nHeight);
+        }
     }
     const auto time_3{SteadyClock::now()};
     m_chainman.time_connect += time_3 - time_2;
@@ -4868,13 +4912,29 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
         return false;
     }
 
-    for (const CTransactionRef& tx : block.vtx) {
-        if (!tx->IsCoinBase()) {
-            for (const CTxIn &txin : tx->vin) {
-                inputs.SpendCoin(txin.prevout);
+    const auto& params = m_chainman.GetConsensus();
+    const bool forward = params.numoneta_historical && params.numoneta_forward &&
+        pindex->nHeight > numoneta::historical::TIP_HEIGHT;
+    CBlockUndo undo;
+    if (forward && (block.vtx.empty() || !m_blockman.ReadBlockUndo(undo, *pindex) ||
+                    undo.vtxundo.size() != block.vtx.size() - 1)) {
+        LogError("Numoneta: missing or inconsistent undo during forward recovery\n");
+        return false;
+    }
+    for (size_t i = 0; i < block.vtx.size(); ++i) {
+        const auto& tx = block.vtx[i];
+        if (forward && i > 0) {
+            if (!ReplayCoinsWithEligibility(*tx, inputs, undo.vtxundo[i-1], pindex->nHeight)) {
+                LogError("Numoneta: cannot reconstruct transfer provenance during recovery\n");
+                return false;
             }
+            continue;
         }
-        // Pass check = true as every addition may be an overwrite.
+        if (!tx->IsCoinBase()) {
+            for (const CTxIn &txin : tx->vin) inputs.SpendCoin(txin.prevout);
+        }
+        // Coinbase provenance is not yet activated. Complete reward
+        // allocation in both connection and replay before enabling revival.
         AddCoins(inputs, *tx, pindex->nHeight, true);
     }
     return true;
