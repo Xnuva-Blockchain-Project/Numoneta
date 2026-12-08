@@ -1,19 +1,23 @@
 > [!IMPORTANT]
-> **XNUVA Blockchain Project — Strategic consolidation announcement (6 December 2026)**
+> **XNUVA Blockchain Project — Resumption of Currency Modernisation (8 December 2026)**
 >
-> The project has decided to consolidate its six independent currency modernisation programmes — Aurzola, Denzuve, Duprezo, Asveru, Sestovi and Numoneta — into a single new cryptocurrency, **Uminta**, built on the existing Profundus engineering foundations.
+> Following the successful establishment of the [Uminta](https://github.com/Xnuva-Blockchain-Project/Uminta) mainnet and significant advances in the Profundus engineering architecture, the XNUVA Blockchain Project has decided to resume the independent modernisation programmes of its six existing cryptocurrencies: Aurzola, Denzuve, Duprezo, Asveru, Sestovi and Numoneta. This decision supersedes the development freeze announced on 6 December 2026.
 >
-> Maintaining six independent native clients creates substantial duplication in consensus engineering, security maintenance, integration testing and infrastructure. Consolidation allows the project to concentrate its resources on one maintainable codebase, rigorous qualification and long-term network sustainability.
+> **A common technological foundation.** Uminta represents an important milestone in the development of our blockchain technology, bringing together native RandomX CPU mining, integrated Proof of Stake, Quantum Shield and a modular engineering architecture. The experience and technology gained through Uminta will provide a reference foundation for the continued modernisation of our six existing currencies, subject to their individual consensus, historical and monetary requirements.
 >
-> Independent feature development for these six currencies is frozen under the new policy. Their repositories, histories, existing source and qualification evidence will be preserved. This is a development and repository policy change, **not an announcement of a blockchain shutdown, confiscation, forced conversion or alteration of existing balances**.
+> **Preservation and continuity.** Each currency will retain its independent identity, blockchain history, ownership and established monetary policies. Previously agreed modernisation objectives will resume from their preserved development checkpoints. Existing engineering work and qualification evidence will be retained. Development will proceed methodically, one currency at a time after completion of Uminta, with independent technical review and rigorous [Golden Standard qualification](https://github.com/Xnuva-Blockchain-Project/Golden-Standard-Modernisation). Reliability, security and long-term sustainability will take precedence over release deadlines.
 >
-> Uminta is a new blockchain under development, not a production-ready currency. The project intends to provide voluntary migration opportunities, including preservation of recognised Numoneta historical restitution obligations, subject to verified entitlements, security and accounting qualification, and applicable regulatory requirements. No conversion rates, launch date or guaranteed redemption are being announced. Unclaimed migration and restitution reserves will remain inactive.
+> **Voluntary migration and historical restitution.** Uminta will continue to serve as a planned permanent voluntary inbound migration option for holders of the six currencies. Holders who prefer not to await the completion of their currency's modernisation will be able to request migration once the applicable swap mechanisms have been qualified and activated, subject to verified deposits and entitlements, reserve availability and reconciliation. Existing historical restitution commitments, particularly those associated with Numoneta, remain preserved. Appropriate reconciliation safeguards will prevent duplicate claims or compensation. Migration will remain entirely voluntary; no holder will be required to surrender or convert their existing cryptocurrency.
 >
-> **No action is required from holders at this time. Do not send coins, wallet files, private keys or recovery phrases in anticipation of a swap.** Any future migration procedure will be announced separately through official project channels after qualification.
+> **Development status.** All six currency modernisation programmes are restored to development status. This announcement does not constitute a production software release, activation of new consensus rules or commencement of live currency swaps. No conversion rates, guaranteed redemption or release dates are being announced.
 >
-> Shared engineering modules and historical restitution work remain outside the independent currency-development freeze. This notice does not authorise changes to live nodes, mining or existing wallet custody.
+> **No action is presently required from holders. Do not send coins, wallet files, private keys or recovery phrases in anticipation of a swap.** Any future migration procedure will be announced separately through official project channels after qualification.
 >
-> *E pluribus unum.* — XNUVA Blockchain Project
+> The XNUVA Blockchain Project remains committed to preserving its blockchain heritage while developing secure, independent and sustainable cryptocurrency technology.
+>
+> **Seven currencies. One technological foundation. A shared commitment to engineering excellence.**
+>
+> *XNUVA Blockchain Project*
 
 # Numoneta (NUMT) — Profundus foundation
 
