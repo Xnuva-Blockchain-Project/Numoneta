@@ -74,6 +74,41 @@ jobs:
           if [[ "$PLATFORM" != macos-arm64 ]]; then
             dpkg-query -W > evidence/packages.txt
           fi
+      - name: Verify provisional GUI resource integrity
+        run: |
+          python3 - <<'PY'
+          import pathlib, struct, zlib
+          root = pathlib.Path("native/src/qt/res/icons")
+          def verify_png(data):
+              assert data[:8] == b"\x89PNG\r\n\x1a\n"
+              pos = 8
+              compressed = bytearray()
+              while pos < len(data):
+                  length = int.from_bytes(data[pos:pos+4], "big")
+                  kind = data[pos+4:pos+8]
+                  payload = data[pos+8:pos+8+length]
+                  crc = int.from_bytes(data[pos+8+length:pos+12+length], "big")
+                  assert zlib.crc32(kind + payload) == crc
+                  if kind == b"IHDR":
+                      width, height, depth, colour, *_ = struct.unpack(">IIBBBBB", payload)
+                      assert depth == 2 and colour == 3
+                  if kind == b"IDAT":
+                      compressed.extend(payload)
+                  pos += length + 12
+                  if kind == b"IEND":
+                      break
+              raw = zlib.decompress(compressed)
+              assert len(raw) == height * (1 + (width + 3) // 4)
+              return width, height
+          icon = (root / "bitcoin.png").read_bytes()
+          assert verify_png(icon) == (128, 128)
+          assert verify_png((root / "xnuva-splash.png").read_bytes()) == (480, 270)
+          ico = (root / "bitcoin.ico").read_bytes()
+          assert ico[22:] == icon
+          icns = (root / "bitcoin.icns").read_bytes()
+          assert icns[:4] == b"icns" and icns[16:] == icon
+          print("Provisional GUI resources structurally valid; visual acceptance remains open.")
+          PY
       - name: Verify dependency infrastructure and C++20 cancellation
         run: |
           set -euxo pipefail
