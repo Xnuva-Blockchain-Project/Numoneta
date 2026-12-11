@@ -1,0 +1,242 @@
+name: Numoneta alpha cross-platform build
+on:
+  push:
+    branches: [development/christmas-alpha-20261211]
+    paths:
+      - 'native/**'
+      - 'programme/modules/**'
+      - 'modules/localisation/**'
+      - '.github/workflows/numoneta-alpha-build.yml'
+      - '.gitmodules'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to qualify
+        type: choice
+        default: all
+        options:
+          - windows-and-macos
+          - all
+          - ubuntu-x86_64
+          - windows-x86_64
+          - macos-arm64
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.platform == 'windows-and-macos' && '{"include":[{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"},{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}' || inputs.platform == 'ubuntu-x86_64' && '{"include":[{"platform":"ubuntu-x86_64","runner":"ubuntu-22.04","host":"x86_64-pc-linux-gnu"}]}' || inputs.platform == 'windows-x86_64' && '{"include":[{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"}]}' || inputs.platform == 'macos-arm64' && '{"include":[{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}' || '{"include":[{"platform":"ubuntu-x86_64","runner":"ubuntu-22.04","host":"x86_64-pc-linux-gnu"},{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"},{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      HOST: ${{ matrix.host }}
+      SOURCE_SHA: ${{ github.sha }}
+      CAPNP_SHA: 77dbc13ca82d9c87ddb4581dd49559d45b63096433d3dadea08b7f31b360a5ba
+      SSL_SHA: 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - name: Verify source and prepare tools
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-sha.txt
+          if [[ "$PLATFORM" == macos-arm64 ]]; then
+            test "$(uname -m)" = arm64
+            brew install cmake ninja boost pkgconf libevent llvm@21 qt@6 qrencode zeromq sqlite
+            LLVM="$(brew --prefix llvm@21)"
+            test -x "$LLVM/bin/clang++"
+            test -f "$LLVM/include/c++/v1/stop_token"
+            test -d "$LLVM/lib/c++"
+            printf '%s\n' "CC=$LLVM/bin/clang" "CXX=$LLVM/bin/clang++" "CXXFLAGS=-nostdinc++ -isystem $LLVM/include/c++/v1" "LDFLAGS=-L$LLVM/lib/c++ -L$LLVM/lib/unwind -Wl,-rpath,$LLVM/lib/c++ -Wl,-rpath,$LLVM/lib/unwind -lunwind" >> "$GITHUB_ENV"
+            "$LLVM/bin/clang++" --version
+            brew list --versions > evidence/packages.txt
+          elif [[ "$PLATFORM" == windows-x86_64 ]]; then
+            sudo apt-get update
+            sudo apt-get install -y g++-mingw-w64-x86-64-posix cmake ninja-build make curl patch bison pkgconf python3 xz-utils perl
+            x86_64-w64-mingw32-g++-posix --version
+            version="$(x86_64-w64-mingw32-g++-posix -dumpfullversion -dumpversion)"
+            [[ "$version" =~ ^([0-9]+) ]]
+            test "${BASH_REMATCH[1]}" -ge 13
+          else
+            sudo apt-get update
+            sudo apt-get install -y gcc-12 g++-12 cmake ninja-build libboost-dev libevent-dev libsqlite3-dev libzmq3-dev libqrencode-dev libgl1-mesa-dev libglu1-mesa-dev libopengl-dev qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools pkgconf curl perl
+            gcc-12 --version
+          fi
+          if [[ "$PLATFORM" != macos-arm64 ]]; then
+            dpkg-query -W > evidence/packages.txt
+          fi
+      - name: Verify dependency infrastructure and C++20 cancellation
+        run: |
+          set -euxo pipefail
+          test -f native/depends/Makefile
+          git ls-files --error-unmatch native/depends/Makefile
+          test "$(git hash-object native/depends/Makefile)" = fde108d2c2c99ffe36c961a4e95f43167fe0eb4b
+          cat > "$RUNNER_TEMP/stop-probe.cpp" <<'EOF'
+          #include <atomic>
+          #include <stop_token>
+          #include <thread>
+          int main() {
+            std::atomic<bool> observed{false};
+            std::jthread worker([&](std::stop_token token) {
+              while (!token.stop_requested()) std::this_thread::yield();
+              observed.store(true);
+            });
+            worker.request_stop();
+            worker.join();
+            return observed.load() ? 0 : 1;
+          }
+          EOF
+          case "$PLATFORM" in
+            windows*)
+              make -C native/depends HOST="$HOST" NO_IPC=1 print-all_packages | tee evidence/depends-plan.txt
+              for pkg in boost libevent qt sqlite qrencode zeromq; do
+                grep -qw "$pkg" evidence/depends-plan.txt
+              done
+              x86_64-w64-mingw32-g++-posix -std=c++20 -pthread "$RUNNER_TEMP/stop-probe.cpp" -o "$RUNNER_TEMP/stop-probe.exe"
+              x86_64-w64-mingw32-objdump -f "$RUNNER_TEMP/stop-probe.exe" | tee evidence/stop-probe.txt
+              ;;
+            macos*)
+              "$CXX" $CXXFLAGS -std=c++20 -pthread "$RUNNER_TEMP/stop-probe.cpp" $LDFLAGS -o "$RUNNER_TEMP/stop-probe"
+              "$RUNNER_TEMP/stop-probe"
+              otool -L "$RUNNER_TEMP/stop-probe" | tee evidence/stop-probe.txt
+              ;;
+            *)
+              g++-12 -std=c++20 -pthread "$RUNNER_TEMP/stop-probe.cpp" -o "$RUNNER_TEMP/stop-probe"
+              "$RUNNER_TEMP/stop-probe"
+              file "$RUNNER_TEMP/stop-probe" | tee evidence/stop-probe.txt
+              ;;
+          esac
+          git diff --exit-code
+      - name: Build verified Cap'n Proto 1.5.0
+        if: matrix.platform != 'windows-x86_64'
+        run: |
+          set -euxo pipefail
+          CAPNP="$RUNNER_TEMP/numoneta-capnp"
+          curl --fail --location --retry 3 'https://capnproto.org/capnproto-c++-1.5.0.tar.gz' -o "$RUNNER_TEMP/capnp.tar.gz"
+          printf '%s  %s\n' "$CAPNP_SHA" "$RUNNER_TEMP/capnp.tar.gz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/capnp-src"
+          tar -xzf "$RUNNER_TEMP/capnp.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/capnp-src"
+          extra=()
+          if [[ "$PLATFORM" == ubuntu-x86_64 ]]; then
+            extra+=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12)
+          fi
+          cmake -S "$RUNNER_TEMP/capnp-src" -B "$RUNNER_TEMP/capnp-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$CAPNP" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_TESTING=OFF -DWITH_OPENSSL=OFF -DWITH_ZLIB=OFF ${extra[@]+"${extra[@]}"}
+          cmake --build "$RUNNER_TEMP/capnp-build" --parallel 2
+          cmake --install "$RUNNER_TEMP/capnp-build"
+          "$CAPNP/bin/capnp" --version | tee evidence/capnp-version.txt
+          grep -q '1.5.0' evidence/capnp-version.txt
+          test -f "$CAPNP/lib/cmake/CapnProto/CapnProtoConfig.cmake"
+          echo "CAPNP=$CAPNP" >> "$GITHUB_ENV"
+      - name: Build pinned dependencies and OpenSSL
+        run: |
+          set -euxo pipefail
+          SSL="$RUNNER_TEMP/numoneta-openssl"
+          if [[ "$PLATFORM" == windows-x86_64 ]]; then
+            make -C native/depends HOST="$HOST" NO_IPC=1 -j2 LOG=1
+            SSL="$PWD/native/depends/$HOST"
+            test -f "$SSL/boost/include/boost/multiprecision/cpp_int.hpp"
+            printf '%s\n' '#include <boost/multiprecision/cpp_int.hpp>' 'int main() { boost::multiprecision::cpp_int n = 1; n <<= 256; return n > 0 ? 0 : 1; }' > "$RUNNER_TEMP/boost-probe.cpp"
+            x86_64-w64-mingw32-g++-posix -std=c++20 -I"$SSL/boost/include" -c "$RUNNER_TEMP/boost-probe.cpp" -o "$RUNNER_TEMP/boost-probe.obj"
+            file "$RUNNER_TEMP/boost-probe.obj" | tee evidence/boost-multiprecision.txt
+          fi
+          echo "SSL=$SSL" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/ssl-src"
+          curl --fail --location --retry 3 https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz -o "$RUNNER_TEMP/openssl.tar.gz"
+          printf '%s  %s\n' "$SSL_SHA" "$RUNNER_TEMP/openssl.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/openssl.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/ssl-src"
+          cd "$RUNNER_TEMP/ssl-src"
+          case "$PLATFORM" in
+            windows*) ./Configure mingw64 --cross-compile-prefix=x86_64-w64-mingw32- --prefix="$SSL" --libdir=lib no-shared no-tests ;;
+            macos*) ./Configure darwin64-arm64-cc --prefix="$SSL" --libdir=lib no-shared no-tests ;;
+            *) CC=gcc-12 ./Configure linux-x86_64 --prefix="$SSL" --libdir=lib no-shared no-tests ;;
+          esac
+          make -j2
+          make install_sw
+      - name: Configure and build qualification executables
+        run: |
+          set -euxo pipefail
+          extra=()
+          if [[ "$PLATFORM" == windows-x86_64 ]]; then
+            extra+=(--toolchain "$PWD/native/depends/$HOST/toolchain.cmake" -DENABLE_IPC=OFF)
+          elif [[ "$PLATFORM" == macos-arm64 ]]; then
+            extra+=("-DCMAKE_PREFIX_PATH=$(brew --prefix qt@6);$(brew --prefix boost);$CAPNP;$(brew --prefix libevent);$(brew --prefix sqlite);$(brew --prefix qrencode);$(brew --prefix zeromq)" -DENABLE_IPC=ON -DCMAKE_OSX_ARCHITECTURES=arm64 "-DCapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto")
+          else
+            extra+=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 -DENABLE_IPC=ON "-DCapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto" "-DCMAKE_PREFIX_PATH=$CAPNP")
+          fi
+          cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DOPENSSL_ROOT_DIR="$SSL" -DOPENSSL_USE_STATIC_LIBS=TRUE \
+            -DOPENSSL_CRYPTO_LIBRARY="$SSL/lib/libcrypto.a" -DOPENSSL_INCLUDE_DIR="$SSL/include" \
+            -DBUILD_DAEMON=ON -DBUILD_CLI=ON -DBUILD_GUI=ON -DBUILD_WALLET_TOOL=ON \
+            -DENABLE_WALLET=ON -DXNUVA_ENABLE_RANDOMX=ON -DNUMONETA_ENABLE_QUANTUMSHIELD=ON \
+            -DNUMONETA_NATIVE_CPU_MINING=ON -DXNUVA_SHARED_LOCALISATION=ON \
+            -DWITH_ZMQ=ON -DWITH_QRENCODE=ON -DBUILD_TESTS=ON \
+            -DNUMONETA_FULL_CLIENT=ON -DNUMONETA_BINARY_NAMES=ON -DNUMONETA_COMPILE_ONLY=OFF -DNUMONETA_REPLAY_LINK_ONLY=OFF -DNUMONETA_QUANTUM_LAB=OFF -DBUILD_BITCOIN_BIN=ON -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF ${extra[@]+"${extra[@]}"} 2>&1 | tee evidence/configure.log
+          for flag in BUILD_DAEMON BUILD_CLI BUILD_GUI BUILD_WALLET_TOOL ENABLE_WALLET XNUVA_ENABLE_RANDOMX NUMONETA_ENABLE_QUANTUMSHIELD NUMONETA_NATIVE_CPU_MINING; do
+            grep -qx "$flag:BOOL=ON" build/CMakeCache.txt
+          done
+          if [[ "$PLATFORM" == windows-x86_64 ]]; then
+            grep -Eq '^  IPC \.+ OFF[[:space:]]*$' evidence/configure.log
+          else
+            grep -qx 'ENABLE_IPC:BOOL=ON' build/CMakeCache.txt
+            grep -Eq '^  IPC \.+ ON([[:space:]]|$)' evidence/configure.log
+            grep -Fx "CapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto" build/CMakeCache.txt
+          fi
+          cp build/CMakeCache.txt evidence/
+          cmake --build build --parallel 2 --target src/qt/localisation/bitcoinqt/translations.cpp 2>&1 | tee evidence/localisation.log
+          cmake --build build --parallel 2 --target bitcoin bitcoind bitcoin-cli bitcoin-qt bitcoin-wallet 2>&1 | tee evidence/build.log
+      - name: Collect qualification artifacts
+        run: |
+          set -euxo pipefail
+          mkdir -p qualification
+          suffix=""
+          if [[ "$PLATFORM" == windows-x86_64 ]]; then suffix=.exe; fi
+          for name in numonetad numoneta-cli numoneta-qt numoneta-wallet; do
+            path="build/bin/$name$suffix"
+            if [[ "$PLATFORM" == macos-arm64 && "$name" == numoneta-qt && ! -f "$path" ]]; then
+              path="$(find build -type f -path '*/Contents/MacOS/numoneta-qt' -print -quit)"
+            fi
+            test -f "$path"
+            cp "$path" "qualification/$name$suffix"
+            file "$path" | tee -a evidence/architecture.txt
+            case "$PLATFORM" in
+              windows*) x86_64-w64-mingw32-objdump -p "$path" | grep 'DLL Name:' >> evidence/runtime-dependencies.txt ;;
+              macos*) otool -L "$path" >> evidence/runtime-dependencies.txt ;;
+              *) ldd "$path" | tee -a evidence/runtime-dependencies.txt ;;
+            esac
+          done
+          if [[ "$PLATFORM" == ubuntu-x86_64 ]]; then
+            if grep -q "not found" evidence/runtime-dependencies.txt; then exit 1; fi
+          fi
+          cp native/COPYING qualification/
+          (cd qualification; shasum -a 256 numoneta* > SHA256SUMS)
+          if [[ "$PLATFORM" != windows-x86_64 ]]; then
+            "$SSL/bin/openssl" version | tee evidence/openssl-version.txt
+            "$SSL/bin/openssl" list -signature-algorithms | tee evidence/signatures.txt
+            for alg in ML-DSA-44 ML-DSA-65 ML-DSA-87; do grep -q "$alg" evidence/signatures.txt; done
+            qualification/numonetad --version | tee evidence/daemon-version.txt
+            qualification/numoneta-cli --version | tee evidence/cli-version.txt
+          fi
+          tar -czf qualification-$PLATFORM.tar.gz qualification
+      - name: Upload qualification output (public repository visibility applies)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qualification-${{ matrix.platform }}
+          path: qualification-*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload engineering evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: evidence-${{ matrix.platform }}
+          path: evidence/
+          retention-days: 14
