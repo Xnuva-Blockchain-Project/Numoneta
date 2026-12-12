@@ -334,11 +334,6 @@ std::optional<CMutableTransaction> SignApprovedSpend(
 // Held native payment and inventory candidates. No public entry points.
 namespace profundus::wallet_native {
 namespace {
-struct HeldOwnershipSnapshot {
-    uint256 tip;
-    CAmount available_verified{}, confirmed_reserved{}, confirmed_coinbase_held{}, pending_incoming{};
-    std::size_t absent_or_unrelated{};
-};
 // Caller holds cs_main and a successfully acquired wallet lock. Use
 // the existing preview implementation. All coinbase spending remains held
 // until Numoneta-specific maturity and eligibility are qualified.
@@ -485,7 +480,7 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
         return staged;
     } catch(...) {return {};}
 }
-[[maybe_unused]] std::optional<HeldOwnershipSnapshot> InspectOutputsHeld(ChainstateManager& manager,
+[[maybe_unused]] std::optional<ProtectedBalance> InspectOutputsHeld(ChainstateManager& manager,
     ::wallet::CWallet& owner,const std::vector<COutPoint>& points) noexcept
 {
     try {
@@ -504,7 +499,7 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
         auto* pool=cs.GetMempool();
         if(!tip || !pool) return {};
         const auto script=CScript()<<OP_2<<std::vector<unsigned char>(record->commitment.begin(),record->commitment.end());
-        HeldOwnershipSnapshot snapshot{tip->GetBlockHash()};
+        ProtectedBalance snapshot{tip->GetBlockHash()};
         std::set<COutPoint> seen;
         CAmount total{};
         auto add=[&](CAmount& bucket,CAmount value){
@@ -579,5 +574,73 @@ std::optional<CMutableTransaction> SignSpend(
         if (!CustodyAvailable(manager)) return {};
         return SignSpendHeld(manager,owner,transaction,approved_tip,approved_digest,max_fee);
     } catch (...) { return {}; }
+}
+}
+
+namespace profundus::wallet_native {
+std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wallet::CWallet& owner) noexcept
+{
+    try {
+        LOCK(cs_main);
+        if (!CustodyAvailable(manager)) return {};
+        TRY_LOCK(owner.cs_wallet,wallet_lock);
+        if(!wallet_lock || owner.IsScanning()) return {};
+        const auto script=TrackedScript(owner);
+        if(!script || owner.IsMine(*script)) return {}; // no overlap with ordinary wallet accounting
+        auto& cs=manager.ActiveChainstate();
+        auto* tip=cs.m_chain.Tip();
+        auto* pool=cs.GetMempool();
+        if(!tip || !pool || owner.GetLastBlockHash()!=tip->GetBlockHash()) return {};
+        std::vector<COutPoint> points;
+        std::vector<std::pair<COutPoint,CAmount>> spendable;
+        size_t tracked{};
+        LOCK(pool->cs);
+        for(const auto& [id,wtx]:owner.mapWallet) {
+            if(!wtx.tx) return {};
+            for(uint32_t n=0;n<wtx.tx->vout.size();++n) {
+                if(wtx.tx->vout[n].scriptPubKey!=*script) continue;
+                ++tracked;
+                COutPoint point(id,n);
+                const auto coin=cs.CoinsTip().GetCoin(point);
+                if(coin && !coin->IsSpent() && coin->out.scriptPubKey==*script) {
+                    points.push_back(point);
+                    if (!coin->IsCoinBase() &&
+                        !owner.IsLockedCoin(point) && !pool->GetConflictTx(point) &&
+                        MoneyRange(coin->out.nValue) && coin->out.nValue>0)
+                        spendable.emplace_back(point,coin->out.nValue);
+                } else if(const auto pending=pool->get(id);
+                    pending && n<pending->vout.size() && pending->vout[n].scriptPubKey==*script &&
+                    !pool->GetConflictTx(point)) points.push_back(point);
+                if(points.size()>tx::MAX_RECORDS) return {};
+            }
+        }
+        // Pending credits are read from the actual mempool at this same
+        // snapshot, even if an asynchronous wallet notification is pending.
+        std::set<COutPoint> seen(points.begin(),points.end());
+        for(const auto& ref:pool->entryAll()) {
+            const auto& pending=ref.get().GetTx();
+            for(uint32_t n=0;n<pending.vout.size();++n) {
+                if(pending.vout[n].scriptPubKey!=*script) continue;
+                COutPoint point(pending.GetHash(),n);
+                if(!pool->GetConflictTx(point) && seen.insert(point).second) points.push_back(point);
+                if(points.size()>tx::MAX_RECORDS) return {};
+            }
+        }
+        const auto balance=InspectOutputsHeld(manager,owner,points);
+        if(!balance || balance->tip!=tip->GetBlockHash()) return {};
+        std::sort(spendable.begin(),spendable.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+        CAmount available{0};
+        for (const auto& entry:spendable) {
+            if (entry.second>MAX_MONEY-available) return {};
+            available+=entry.second;
+        }
+        if (available!=balance->available_verified) return {};
+        std::pair<CScript,uint256> coverage;
+        auto batch=owner.GetDatabase().MakeBatch();
+        const auto* covered=batch->Read(std::string{"numoneta-protected-coverage-v1"},coverage) &&
+            coverage.first==*script ? manager.m_blockman.LookupBlockIndex(coverage.second):nullptr;
+        return TrackedInventory{*balance,tracked,
+            covered && cs.m_chain.Contains(covered),std::move(spendable)};
+    } catch(...) {return {};}
 }
 }
