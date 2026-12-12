@@ -169,10 +169,11 @@
     {
       "id": "POS",
       "repository": "Xnuva-Blockchain-Project/Xnuva-Proof-of-Stake-Engine",
-      "revision": "a9908110a2807980ac5326bd1c84efa04b6fe593",
-      "status": "eligibility-candidate-qualified",
-      "qualification": "native delta passed 47152074301",
-      "native_status": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation"
+      "revision": "7349e521f3692ac2b9abad4f5ab13d913dafb8f8",
+      "status": "uminta-reference-engine-candidate",
+      "qualification": "Existing eligibility delta 47152074301; engine pin matches Uminta main CMake and UMT-U05a 08e2e5aaa7c977cdc710a90a67de2904f1f24424; native linkage qualification pending",
+      "native_status": "Shared compiled engine dependency only; selective consensus adapter and activation pending",
+      "policy_revision": "a9908110a2807980ac5326bd1c84efa04b6fe593"
     },
     {
       "id": "HRR",
@@ -214,7 +215,7 @@
     "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
     "RETARGET": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected",
     "HRR": "Accounting and eligibility preview; evidence authentication and issuance inactive",
-    "POS": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation",
+    "POS": "Shared compiled engine dependency only; selective consensus adapter and activation pending",
     "WALLET_GUI": "Shared presentation, scoped native callbacks and held balance mapping; activation held"
   },
   "pending_shared_upgrades": {}
