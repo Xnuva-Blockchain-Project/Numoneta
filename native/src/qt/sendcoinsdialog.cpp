@@ -5,6 +5,8 @@
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
 #include <qt/sendcoinsdialog.h>
+
+#include <stdexcept>
 #include <qt/forms/ui_sendcoinsdialog.h>
 
 #include <qt/addresstablemodel.h>
@@ -551,8 +553,15 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
         // failed, or more signatures are needed.
         if (broadcast) {
             // now send the prepared transaction
-            model->sendCoins(*m_current_transaction);
-            Q_EMIT coinsSent(m_current_transaction->getWtx()->GetHash());
+            try {
+                model->sendCoins(*m_current_transaction);
+                Q_EMIT coinsSent(m_current_transaction->getWtx()->GetHash());
+            } catch (const std::runtime_error& err) {
+                send_failure = true;
+                Q_EMIT message(tr("Send Coins"),
+                    tr("Transaction submission encountered an error. Check your wallet transaction history before retrying: %1").arg(QString::fromStdString(err.what())),
+                    CClientUIInterface::MSG_ERROR);
+            }
         }
     }
     if (!send_failure) {
