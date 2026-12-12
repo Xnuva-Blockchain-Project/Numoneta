@@ -181,6 +181,14 @@
       "status": "accounting-candidate-qualified",
       "qualification": "central 47151500694, 47151499735; native 47152074301",
       "native_status": "Accounting and eligibility preview; evidence authentication and issuance inactive"
+    },
+    {
+      "id": "WALLET_GUI",
+      "repository": "Xnuva-Blockchain-Project/Wallet-GUI",
+      "revision": "d6b521761082c392ab12c0a3b40fbf80d7d4cffb",
+      "status": "reference-candidate",
+      "qualification": "Uminta F10 initial source pin 85823e4f93becfaf5fbff5f82f54d08216f4a7a1; released alpha pin not yet reconciled",
+      "native_status": "Shared Qt presentation dependency; host callbacks and compilation qualification pending"
     }
   ],
   "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
@@ -206,7 +214,8 @@
     "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
     "RETARGET": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected",
     "HRR": "Accounting and eligibility preview; evidence authentication and issuance inactive",
-    "POS": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation"
+    "POS": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation",
+    "WALLET_GUI": "Pinned shared presentation candidate; no custody activation or producer change"
   },
   "pending_shared_upgrades": {}
 }
