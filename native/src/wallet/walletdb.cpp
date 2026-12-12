@@ -449,6 +449,12 @@ static DBErrors LoadWalletFlags(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIV
             return DBErrors::LEGACY_WALLET;
         }
     }
+    // Until native custody and tracking are complete, never open a wallet
+    // carrying a protected record, including an orphan without its flag.
+    if (batch.Exists(std::string{"numoneta-protected-record-v1"})) {
+        pwallet->WalletLogPrintf("Numoneta protected wallet custody is not yet available\n");
+        return DBErrors::TOO_NEW;
+    }
     return DBErrors::LOAD_OK;
 }
 
