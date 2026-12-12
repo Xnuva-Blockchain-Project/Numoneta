@@ -2379,6 +2379,18 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
         }
     }
 
+    // Existing tracked candidate records must agree across rollback.
+    // Historical-only databases have no records and retain their old path.
+    if (m_chainman.GetConsensus().numoneta_historical &&
+        pindex->nHeight > numoneta::historical::TIP_HEIGHT) {
+        const auto current=view.GetHybridAt(pindex->GetBlockHash());
+        const auto parent=view.GetHybridAt(pindex->pprev->GetBlockHash());
+        if ((current || parent) && (!current || !parent ||
+            current->history.height!=pindex->nHeight || !current->Follows(*parent))) {
+            LogError("Numoneta hybrid rollback record mismatch\n");
+            return DISCONNECT_FAILED;
+        }
+    }
     // move best block pointer to prevout block
     view.SetBestBlock(pindex->pprev->GetBlockHash());
 
@@ -5257,6 +5269,21 @@ bool Chainstate::ReplayBlocks()
         LogInfo("Rolled forward to %s", pindexNew->GetBlockHash().ToString());
     }
 
+    // Do not publish an interrupted tracked transition without its record.
+    // This checks storage continuity, not proof authenticity.
+    if (m_chainman.GetConsensus().numoneta_historical &&
+        pindexNew->nHeight >= numoneta::historical::TIP_HEIGHT) {
+        const auto next=cache.GetHybridAt(pindexNew->GetBlockHash());
+        const auto previous=db.GetHybridAt(hashHeads[1]);
+        if ((previous || next) && (!next || next->history.height!=pindexNew->nHeight)) {
+            LogError("Numoneta hybrid replay checkpoint mismatch\n");
+            return false;
+        }
+        if (next && pindexNew->nHeight>numoneta::historical::TIP_HEIGHT) {
+            const auto parent=cache.GetHybridAt(pindexNew->pprev->GetBlockHash());
+            if (!parent || !next->Follows(*parent)) return false;
+        }
+    }
     cache.SetBestBlock(pindexNew->GetBlockHash());
     cache.Flush(/*reallocate_cache=*/false); // local CCoinsViewCache goes out of scope
     m_chainman.GetNotifications().progress(bilingual_str{}, 100, false);
