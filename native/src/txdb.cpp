@@ -27,6 +27,7 @@
 static constexpr uint8_t DB_COIN{'C'};
 static constexpr uint8_t DB_BEST_BLOCK{'B'};
 static constexpr uint8_t DB_HEAD_BLOCKS{'H'};
+static constexpr uint8_t DB_HYBRID{'I'}; // immutable block-keyed candidate history
 // Keys used in previous version that might still be found in the DB:
 static constexpr uint8_t DB_COINS{'c'};
 
@@ -104,6 +105,20 @@ uint256 CCoinsViewDB::GetBestBlock() const {
     return hashBestChain;
 }
 
+std::optional<numoneta::candidate::HybridRecord> CCoinsViewDB::GetHybridAt(const uint256& block) const
+{
+    if (block.IsNull()) return {};
+    const auto key=std::make_pair(DB_HYBRID,block);
+    numoneta::candidate::HybridRecord record;
+    if (!m_db->Read(key,record)) {
+        if (m_db->Exists(key)) throw std::runtime_error("Unreadable Numoneta hybrid record");
+        return {};
+    }
+    if (record.history.block!=block || !record.WellFormed())
+        throw std::runtime_error("Invalid Numoneta hybrid record");
+    return record;
+}
+
 std::vector<uint256> CCoinsViewDB::GetHeadBlocks() const {
     std::vector<uint256> vhashHeadBlocks;
     if (!m_db->Read(DB_HEAD_BLOCKS, vhashHeadBlocks)) {
@@ -143,6 +158,34 @@ void CCoinsViewDB::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashB
     batch.Erase(DB_BEST_BLOCK);
     batch.Write(DB_HEAD_BLOCKS, Vector(hashBlock, old_tip));
 
+    // Persist immutable records before partial coin writes. Only the final
+    // best-block update publishes the active checkpoint.
+    const auto lookup=[&](const uint256& id)->std::optional<numoneta::candidate::HybridRecord> {
+        if (cursor.hybrid_records) {
+            const auto it=cursor.hybrid_records->find(id);
+            if (it!=cursor.hybrid_records->end()) return it->second;
+        }
+        return GetHybridAt(id);
+    };
+    if (cursor.hybrid_records) {
+        for (const auto& [id,record]:*cursor.hybrid_records) {
+            const auto existing=GetHybridAt(id);
+            if (id!=record.history.block || !record.WellFormed() || (existing && *existing!=record))
+                throw std::runtime_error("Conflicting Numoneta hybrid record at flush");
+            if (record.history.height>numoneta::historical::TIP_HEIGHT) {
+                const auto parent=lookup(record.parent);
+                if (!parent || !record.Follows(*parent))
+                    throw std::runtime_error("Missing or inconsistent Numoneta hybrid parent");
+            }
+            batch.Write(std::make_pair(DB_HYBRID,id),record);
+        }
+    }
+    const bool sync_hybrid=lookup(hashBlock).has_value();
+    if ((!old_tip.IsNull() && GetHybridAt(old_tip)) ||
+        (cursor.hybrid_records && !cursor.hybrid_records->empty())) {
+        if (!sync_hybrid) throw std::runtime_error("Missing Numoneta hybrid record for new tip");
+    }
+
     for (auto it{cursor.Begin()}; it != cursor.End();) {
         if (it->second.IsDirty()) {
             CoinEntry entry(&it->first);
@@ -157,7 +200,7 @@ void CCoinsViewDB::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashB
         if (batch.ApproximateSize() > m_options.batch_write_bytes) {
             LogDebug(BCLog::COINDB, "Writing partial batch of %.2f MiB\n", batch.ApproximateSize() * (1.0 / 1048576.0));
 
-            m_db->WriteBatch(batch);
+            m_db->WriteBatch(batch, /*fSync=*/sync_hybrid);
             batch.Clear();
             if (m_options.simulate_crash_ratio) {
                 static FastRandomContext rng;
@@ -174,7 +217,7 @@ void CCoinsViewDB::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashB
     batch.Write(DB_BEST_BLOCK, hashBlock);
 
     LogDebug(BCLog::COINDB, "Writing final batch of %.2f MiB\n", batch.ApproximateSize() * (1.0 / 1048576.0));
-    m_db->WriteBatch(batch);
+    m_db->WriteBatch(batch, /*fSync=*/sync_hybrid);
     LogDebug(BCLog::COINDB, "Committed %u changed transaction outputs (out of %u) to coin database...", (unsigned int)dirty_count, (unsigned int)count);
 }
 
