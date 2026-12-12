@@ -901,6 +901,30 @@ RPCHelpMan abandontransaction();
 RPCHelpMan rescanblockchain();
 RPCHelpMan abortrescan();
 
+// Stable read-only capability contract for the shared wallet GUI.
+static RPCHelpMan getprotectedwalletstatus()
+{
+    return RPCHelpMan{"getprotectedwalletstatus",
+        "Report availability of native protected wallet operations. A held feature never implies spendable funds.",
+        {},
+        RPCResult{RPCResult::Type::OBJ,"","Protected wallet capability",{
+            {RPCResult::Type::BOOL,"available","Native protected custody available"},
+            {RPCResult::Type::BOOL,"receiving_enabled","Protected receiving permitted"},
+            {RPCResult::Type::BOOL,"spending_enabled","Protected spending permitted"},
+            {RPCResult::Type::STR,"reason","Availability explanation"}}},
+        RPCExamples{HelpExampleCli("getprotectedwalletstatus","")},
+        [&](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
+            auto owner=GetWalletForJSONRPCRequest(request);
+            if (!owner) return UniValue::VNULL;
+            UniValue result(UniValue::VOBJ);
+            result.pushKV("available",false);
+            result.pushKV("receiving_enabled",false);
+            result.pushKV("spending_enabled",false);
+            result.pushKV("reason","Native protected custody and forward activation are held");
+            return result;
+        }};
+}
+
 std::span<const CRPCCommand> GetWalletRPCCommands()
 {
     static const CRPCCommand commands[]{
@@ -925,6 +949,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &gettransaction},
         {"wallet", &getbalances},
         {"wallet", &getwalletinfo},
+        {"wallet", &getprotectedwalletstatus},
         {"wallet", &importdescriptors},
         {"wallet", &importprunedfunds},
         {"wallet", &keypoolrefill},
