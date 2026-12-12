@@ -3,6 +3,7 @@
 #include <validation.hpp>
 #include <checkqueue.h>
 #include <uint256.h>
+#include <consensus/params.h>
 class CTransaction;
 class CCoinsView;
 class TxValidationState;
@@ -15,6 +16,15 @@ inline constexpr std::size_t MAX_CANDIDATE_CHUNKS=4;
 // Disposable regtest fixture constants only, never mainnet parameters.
 inline constexpr std::uint64_t REGTEST_PROTECTED_COST=5;
 inline constexpr std::uint64_t REGTEST_PROTECTED_LIMIT=10;
+// Production callers must supply an explicitly configured forward profile.
+// Unlike laboratory fixtures, there is no fallback resource budget.
+[[nodiscard]] inline std::optional<validation::WorkBudget> NumonetaShieldBudget(
+    const Consensus::Params& params, int height) noexcept
+{
+    if (!params.NumonetaShieldActive(height)) return std::nullopt;
+    return validation::WorkBudget{0, params.numoneta_shield.protected_cost,
+        params.numoneta_shield.block_limit};
+}
 struct CandidateCheckJob {
     const tx::Digest* chain;
     std::span<const validation::VerificationTask> tasks;
