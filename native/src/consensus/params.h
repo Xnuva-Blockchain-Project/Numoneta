@@ -11,6 +11,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <limits>
 #include <map>
 #include <vector>
@@ -92,6 +93,27 @@ struct Params {
     // Staged forward rules. Main parameters keep this false until the
     // complete release is qualified; never exposed as a runtime option.
     bool numoneta_forward{false};
+    // Forward-only Shield profile. Unconfigured by default; neither the
+    // historical rules nor a compile-time provider flag activate protection.
+    struct NumonetaShieldParams {
+        enum class Encoding : uint8_t { unset, genesis_bound_v2_candidate };
+        Encoding encoding{Encoding::unset};
+        int activation_height{-1};
+        uint64_t protected_cost{0};
+        uint64_t block_limit{0};
+        constexpr bool Valid() const noexcept
+        {
+            return encoding == Encoding::genesis_bound_v2_candidate &&
+                activation_height >= 175169 && protected_cost != 0 &&
+                block_limit / protected_cost >= 2;
+        }
+    };
+    NumonetaShieldParams numoneta_shield{};
+    constexpr bool NumonetaShieldActive(int height) const noexcept
+    {
+        return numoneta_historical && numoneta_forward &&
+            numoneta_shield.Valid() && height >= numoneta_shield.activation_height;
+    }
     uint256 numoneta_forward_pow_limit{};
     uint32_t numoneta_forward_initial_bits{0};
     uint32_t numoneta_forward_spacing{0};
