@@ -327,8 +327,8 @@ struct HeldOwnershipSnapshot {
     std::size_t absent_or_unrelated{};
 };
 // Caller holds cs_main and a successfully acquired wallet lock. Use
-// the existing preview implementation; only native custody opts into
-// spending mature coinbases, still checked by Consensus::CheckTxInputs.
+// the existing preview implementation. All coinbase spending remains held
+// until Numoneta-specific maturity and eligibility are qualified.
 std::optional<wallet_lab::SpendPreview> NativePreview(ChainstateManager& manager,
     ::wallet::CWallet& owner,const CTransaction& transaction,const Record& record)
 {
@@ -491,7 +491,7 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
         auto* pool=cs.GetMempool();
         if(!tip || !pool) return {};
         const auto script=CScript()<<OP_2<<std::vector<unsigned char>(record->commitment.begin(),record->commitment.end());
-        wallet_lab::OwnershipSnapshot snapshot{tip->GetBlockHash()};
+        HeldOwnershipSnapshot snapshot{tip->GetBlockHash()};
         std::set<COutPoint> seen;
         CAmount total{};
         auto add=[&](CAmount& bucket,CAmount value){
