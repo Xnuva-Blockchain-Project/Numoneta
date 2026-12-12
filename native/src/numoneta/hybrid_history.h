@@ -16,7 +16,8 @@ inline std::optional<HybridHistory> HistoricalProofAnchor(const CBlockIndex& par
         !parent.IsValid(BLOCK_VALID_SCRIPTS) || parent.nChainWork==0 ||
         authenticated_ordinary_issued!=profundus::HISTORICAL) return {};
     const auto* genesis=parent.GetAncestor(0);
-    if (!genesis || genesis->GetBlockHash()!=*expected) return {};
+    if (!genesis || genesis->GetBlockHash()!=*expected ||
+        parent.GetBlockHash()!=uint256{historical::TIP}) return {};
     // The exact historical tip must be authenticated by the caller using
     // the canonical historical checkpoint before constructing this anchor.
     HybridHistory result;
