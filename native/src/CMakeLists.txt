@@ -474,6 +474,10 @@ if(NUMONETA_NATIVE_CPU_MINING)
   target_link_libraries(bitcoin_node PRIVATE xnuva::mining xnuva::randomx_foundation)
 endif()
 
+if(NUMONETA_FULL_CLIENT)
+  target_link_libraries(bitcoin_node PRIVATE xnuva::pos)
+endif()
+
 if(NUMONETA_ENABLE_QUANTUMSHIELD)
   if(NOT BUILD_TESTS OR NOT ENABLE_WALLET OR NUMONETA_QUANTUM_LAB)
     message(FATAL_ERROR "Full Quantum Shield integration requires wallet and tests, not laboratory mode")
