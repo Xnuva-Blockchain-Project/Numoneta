@@ -17,6 +17,11 @@
 #include <wallet/rpc/wallet.h>
 #include <wallet/wallet.h>
 #include <wallet/walletutil.h>
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+#include <wallet/profundus_records.h>
+#include <interfaces/chain.h>
+#include <node/context.h>
+#endif
 
 #include <optional>
 #include <string_view>
@@ -911,16 +916,30 @@ static RPCHelpMan getprotectedwalletstatus()
             {RPCResult::Type::BOOL,"available","Native protected custody available"},
             {RPCResult::Type::BOOL,"receiving_enabled","Protected receiving permitted"},
             {RPCResult::Type::BOOL,"spending_enabled","Protected spending permitted"},
+            {RPCResult::Type::BOOL,"consensus_and_format_ready","Native consensus and wallet format readiness"},
             {RPCResult::Type::STR,"reason","Availability explanation"}}},
         RPCExamples{HelpExampleCli("getprotectedwalletstatus","")},
         [&](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
             auto owner=GetWalletForJSONRPCRequest(request);
             if (!owner) return UniValue::VNULL;
             UniValue result(UniValue::VOBJ);
+            bool consensus_ready=false;
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+            if (owner->HaveChain()) {
+                const auto* node=owner->chain().context();
+                if (node && node->chainman)
+                    consensus_ready=profundus::wallet_native::CustodyAvailable(*node->chainman);
+            }
+#endif
+            // Readiness of the chain and format is necessary but not
+            // sufficient: public custody entry points remain explicitly held.
             result.pushKV("available",false);
             result.pushKV("receiving_enabled",false);
             result.pushKV("spending_enabled",false);
-            result.pushKV("reason","Native protected custody and forward activation are held");
+            result.pushKV("consensus_and_format_ready",consensus_ready);
+            result.pushKV("reason",consensus_ready ?
+                "Public protected wallet interfaces are held" :
+                "Native protected custody format or forward activation is held");
             return result;
         }};
 }
