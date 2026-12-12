@@ -5,6 +5,11 @@
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
 #include <qt/bitcoingui.h>
+#ifdef NUMONETA_SHARED_WALLET_GUI
+#include <walletgui.h>
+#include <QUrl>
+#include <univalue.h>
+#endif
 
 #include <qt/bitcoinunits.h>
 #include <qt/clientmodel.h>
@@ -47,6 +52,7 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QDateTime>
+#include <QDockWidget>
 #include <QDragEnterEvent>
 #include <QInputDialog>
 #include <QKeySequence>
@@ -235,6 +241,9 @@ BitcoinGUI::BitcoinGUI(interfaces::Node& node, const PlatformStyle *_platformSty
 
 BitcoinGUI::~BitcoinGUI()
 {
+    // Join the shared page worker before the native node is torn down.
+    delete m_numoneta_shield_dock;
+    m_numoneta_shield_dock=nullptr;
     // Unsubscribe from notifications from core
     unsubscribeFromCoreSignals();
 
@@ -569,6 +578,55 @@ void BitcoinGUI::createMenuBar()
     settings->addAction(optionsAction);
 
     QMenu* window_menu = appMenuBar->addMenu(tr("&Window"));
+#ifdef NUMONETA_SHARED_WALLET_GUI
+    if (walletFrame) {
+        m_numoneta_shield_dock=new QDockWidget(tr("Quantum Shield"),this);
+        m_numoneta_shield_dock->setObjectName("numonetaQuantumShield");
+        m_numoneta_shield_dock->setFeatures(QDockWidget::DockWidgetClosable|QDockWidget::DockWidgetMovable);
+        auto* page=new xnuva::gui::ShieldPage(
+            [this] {
+                xnuva::gui::ShieldScope scope;
+                if (clientModel && walletFrame) {
+                    if (auto* wallet=walletFrame->currentWalletModel()) {
+                        scope.wallet=wallet->getWalletName();
+                        scope.loaded=true;
+                    }
+                }
+                scope.masked=isPrivacyModeActivated();
+                return scope;
+            },
+            [node=&m_node](xnuva::gui::ShieldScope scope) {
+                xnuva::gui::ShieldSnapshot snapshot;
+                if (!scope.loaded) {
+                    snapshot.status=QObject::tr("No wallet loaded");
+                    return snapshot;
+                }
+                try {
+                    const auto uri=std::string("/wallet/")+QUrl::toPercentEncoding(scope.wallet).toStdString();
+                    const auto status=node->executeRpc("getprotectedwalletstatus",UniValue(UniValue::VARR),uri);
+                    if (!status.isObject() || !status["available"].isBool() || !status["available"].get_bool()) {
+                        snapshot.status=QObject::tr("Quantum Shield wallet operations unavailable");
+                        snapshot.detail=QObject::tr("Protected receiving and spending remain held. Ordinary holdings are not automatically protected.");
+                        return snapshot;
+                    }
+                    // The initial shared page has no separate bucket for held
+                    // coinbase funds. Do not mislabel them as immature or zero.
+                    snapshot.status=QObject::tr("Protected wallet inventory presentation awaiting qualification");
+                    snapshot.detail=QObject::tr("Use verified native inventory RPCs. No balance is asserted here.");
+                } catch (...) {
+                    snapshot.status=QObject::tr("Quantum Shield status unavailable");
+                }
+                return snapshot;
+            },m_numoneta_shield_dock);
+        m_numoneta_shield_dock->setWidget(page);
+        addDockWidget(Qt::RightDockWidgetArea,m_numoneta_shield_dock);
+        m_numoneta_shield_dock->hide();
+        window_menu->addAction(m_numoneta_shield_dock->toggleViewAction());
+        connect(walletFrame,&WalletFrame::currentWalletSet,page,&xnuva::gui::ShieldPage::invalidate);
+        connect(m_mask_values_action,&QAction::toggled,page,&xnuva::gui::ShieldPage::invalidate);
+    }
+#endif
+
 
     QAction* minimize_action = window_menu->addAction(tr("&Minimize"));
     minimize_action->setShortcut(QKeySequence(tr("Ctrl+M")));
@@ -713,6 +771,9 @@ void BitcoinGUI::setClientModel(ClientModel *_clientModel, interfaces::BlockAndH
 
         m_mask_values_action->setChecked(_clientModel->getOptionsModel()->getOption(OptionsModel::OptionID::MaskValues).toBool());
     } else {
+        // Stop and join the shared GUI worker before node teardown.
+        delete m_numoneta_shield_dock;
+        m_numoneta_shield_dock=nullptr;
         // Shutdown requested, disable menus
         if (trayIconMenu)
         {
