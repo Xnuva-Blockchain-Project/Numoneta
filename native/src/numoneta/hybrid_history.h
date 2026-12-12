@@ -1,25 +1,13 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <numoneta/stake_kernel.h>
+#include <numoneta/hybrid_history_types.h>
 #include <numoneta/stake_framing.h>
 #include <limits>
 
 namespace numoneta::candidate {
 // In-memory candidate history only. Native durable storage, branch undo and
 // verified proof admission must be integrated together before use in fork choice.
-struct ProofLane {
-    uint64_t count{0};
-    uint32_t prior_time{0},last_time{0},last_bits{0};
-    uint256 last_block{};
-};
-struct HybridHistory {
-    uint256 block{},work_anchor{},modifier{};
-    int height{-1};
-    arith_uint256 proven_work{};
-    ProofLane work{},stake{};
-    CAmount ordinary_issued{0};
-};
-
 inline std::optional<HybridHistory> HistoricalProofAnchor(const CBlockIndex& parent,
     CAmount authenticated_ordinary_issued)
 {
