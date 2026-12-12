@@ -21,102 +21,117 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QPainter>
+#include <QFontMetrics>
 #include <QRadialGradient>
 #include <QScreen>
 
 
+// Common XNUVA Blockchain Project splash standard.
+// Coin-specific artwork; dynamic version and startup status.
 SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     : QWidget()
 {
-    float devicePixelRatio = static_cast<QGuiApplication*>(
-        QCoreApplication::instance())->devicePixelRatio();
-
-    QString titleText = CLIENT_NAME;
-    QString versionText = QString("Version %1").arg(
-        QString::fromStdString(FormatFullVersion()));
-    const QString& titleAddText = networkStyle->getTitleAddText();
+    const qreal dpr = qApp->devicePixelRatio();
 
     const QSize logicalSize(960, 540);
+
     const QSize pixelSize(
-        qRound(logicalSize.width() * devicePixelRatio),
-        qRound(logicalSize.height() * devicePixelRatio));
+        qRound(logicalSize.width() * dpr),
+        qRound(logicalSize.height() * dpr));
 
     pixmap = QPixmap(pixelSize);
-    pixmap.setDevicePixelRatio(devicePixelRatio);
+    pixmap.setDevicePixelRatio(dpr);
+    pixmap.fill(QColor(5, 13, 26));
 
-    QPixmap artwork(":/icons/xnuva_splash");
+    const QString versionText =
+        QString::fromStdString(FormatFullVersion());
 
-    if (artwork.isNull()) {
-        pixmap.fill(Qt::black);
-    } else {
-        QPainter backgroundPainter(&pixmap);
-        backgroundPainter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    const QString networkText =
+        networkStyle->getTitleAddText();
 
-        const QPixmap scaled = artwork.scaled(
-            pixelSize,
-            Qt::KeepAspectRatioByExpanding,
-            Qt::SmoothTransformation);
+    QPainter painter(&pixmap);
 
-        const int x = (scaled.width() - pixelSize.width()) / 2;
-        const int y = (scaled.height() - pixelSize.height()) / 2;
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-        backgroundPainter.drawPixmap(
-            QRect(0, 0, pixelSize.width(), pixelSize.height()),
-            scaled,
-            QRect(x, y, pixelSize.width(), pixelSize.height()));
+    // Temporary shared Uminta layout, without its coin-specific artwork.
+    // Coordinates are logical pixels, not device pixels.
+    const QPixmap mark(":/icons/bitcoin");
+    if (!mark.isNull()) {
+        painter.drawPixmap(QRect(432, 26, 96, 96), mark);
+    }
+    {
+        // Brand title rendered from the active build identity.
+        QFont titleFont = QApplication::font();
+        titleFont.setPixelSize(54);
+        titleFont.setBold(true);
+
+        painter.setFont(titleFont);
+        painter.setPen(QColor(220, 231, 245));
+
+        painter.drawText(
+            QRect(40, 120, 880, 100),
+            Qt::AlignCenter,
+            QStringLiteral("Numoneta (NUMT)"));
+
+        QFont projectFont = QApplication::font();
+        projectFont.setPixelSize(20);
+
+        painter.setFont(projectFont);
+
+        painter.drawText(
+            QRect(40, 230, 880, 50),
+            Qt::AlignCenter,
+            QStringLiteral("XNUVA Blockchain Project"));
     }
 
-    QPainter pixPaint(&pixmap);
-    pixPaint.setRenderHint(QPainter::Antialiasing, true);
+    // Keep all runtime text dynamic.
+    const QRect statusPanel(18, 418, 405, 81);
 
-    // The approved concept artwork contains an early static version placeholder.
-    // Cover it and render the actual binary version dynamically.
-    // Cover the static concept-art version/network placeholder and
-    // replace it with the live binary version and live startup status.
-    QRect statusPanel(
-        qRound(18 * devicePixelRatio),
-        qRound(446 * devicePixelRatio),
-        qRound(305 * devicePixelRatio),
-        qRound(88 * devicePixelRatio));
-
-    pixPaint.fillRect(statusPanel, QColor(5, 13, 26, 225));
+    painter.fillRect(
+        statusPanel,
+        QColor(10, 17, 27, 255));
 
     QFont versionFont = QApplication::font();
-    versionFont.setPixelSize(qRound(14 * devicePixelRatio));
+    versionFont.setPixelSize(14);
     versionFont.setBold(true);
 
-    pixPaint.setFont(versionFont);
-    pixPaint.setPen(Qt::white);
+    painter.setFont(versionFont);
+    painter.setPen(Qt::white);
 
-    QString displayedVersion = versionText;
-    if (!titleAddText.isEmpty()) {
-        displayedVersion += QString(" ") + titleAddText;
+    painter.drawText(
+        QRect(30, 420, 386, 20),
+        Qt::AlignLeft | Qt::AlignVCenter,
+        QStringLiteral("Version ") + versionText);
+
+    QFont networkFont = QApplication::font();
+    networkFont.setPixelSize(13);
+
+    painter.setFont(networkFont);
+    painter.setPen(QColor(185, 205, 225));
+
+    const QString displayedNetwork =
+        networkText.isEmpty()
+            ? QStringLiteral("Mainnet")
+            : networkText;
+
+    painter.drawText(
+        QRect(30, 440, 386, 17),
+        Qt::AlignLeft | Qt::AlignVCenter,
+        displayedNetwork);
+
+    painter.end();
+
+    setWindowTitle(QStringLiteral("Numoneta (NUMT)") + " " + networkText);
+
+    setFixedSize(logicalSize);
+
+    if (QScreen* screen = QGuiApplication::primaryScreen()) {
+        move(screen->availableGeometry().center()
+             - rect().center());
     }
 
-    QRect versionRect = statusPanel.adjusted(
-        qRound(12 * devicePixelRatio),
-        qRound(4 * devicePixelRatio),
-        -qRound(12 * devicePixelRatio),
-        -qRound(54 * devicePixelRatio));
-
-    pixPaint.drawText(
-        versionRect,
-        Qt::AlignLeft | Qt::AlignVCenter,
-        displayedVersion);
-
-    pixPaint.end();
-
-    // Set window title
-    setWindowTitle(titleText + " " + titleAddText);
-
-    // Resize window and move to center of desktop, disallow resizing
-    QRect r(QPoint(), QSize(pixmap.size().width()/devicePixelRatio,pixmap.size().height()/devicePixelRatio));
-    resize(r.size());
-    setFixedSize(r.size());
-    move(QGuiApplication::primaryScreen()->geometry().center() - r.center());
-
     installEventFilter(this);
-
     GUIUtil::handleCloseWindowShortcut(this);
 }
 
@@ -154,8 +169,8 @@ static void InitMessage(SplashScreen *splash, const std::string &message)
     bool invoked = QMetaObject::invokeMethod(splash, "showMessage",
         Qt::QueuedConnection,
         Q_ARG(QString, QString::fromStdString(message)),
-        Q_ARG(int, Qt::AlignBottom|Qt::AlignLeft),
-        Q_ARG(QColor, QColor(235,245,255)));
+        Q_ARG(int, Qt::AlignBottom|Qt::AlignHCenter),
+        Q_ARG(QColor, QColor(55,55,55)));
     assert(invoked);
 }
 
@@ -216,15 +231,17 @@ void SplashScreen::paintEvent(QPaintEvent *event)
 {
     QPainter painter(this);
     painter.drawPixmap(0, 0, pixmap);
-    // Keep live initialization/progress text inside the bottom-left
-    // status panel built into the Xnuva splash composition.
-    QRect r(30, 476, 275, 50);
 
     QFont statusFont = font();
     statusFont.setPixelSize(13);
+
     painter.setFont(statusFont);
-    painter.setPen(curColor);
-    painter.drawText(r, curAlignment | Qt::TextWordWrap, curMessage);
+    painter.setPen(QColor(245, 234, 211));
+
+    painter.drawText(
+        QRect(30, 458, 386, 43),
+        Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
+        curMessage);
 }
 
 void SplashScreen::closeEvent(QCloseEvent *event)
