@@ -16,6 +16,43 @@
 #include <consensus/validation.h>
 #include <algorithm>
 
+namespace profundus::wallet_native {
+namespace {
+tx::Digest Raw(const uint256& value)
+{
+    tx::Digest out{};
+    std::copy(value.begin(),value.end(),out.begin());
+    return out;
+}
+
+bool IsCandidateChain(const tx::Digest& chain)
+{
+    const auto expected = uint256::FromHex("00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538");
+    return expected && chain == Raw(*expected);
+}
+bool Shape(const Record& record)
+{
+    constexpr std::array<unsigned char,4> magic{'P','R','F',1};
+    return record.version==1 && IsCandidateChain(record.chain) &&
+        std::any_of(record.commitment.begin(),record.commitment.end(),[](auto b){return b!=0;}) &&
+        std::equal(magic.begin(),magic.end(),record.encrypted.begin()) &&
+        std::equal(record.chain.begin(),record.chain.end(),record.encrypted.begin()+4) &&
+        std::equal(record.commitment.begin(),record.commitment.end(),record.encrypted.begin()+36);
+}
+
+}
+bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept
+{
+    try {
+        if(!flagged) return !batch.Exists(RECORD_KEY);
+        Record record;
+        return batch.Read(RECORD_KEY,record) && Shape(record);
+    } catch(...) {return false;}
+}
+
+
+}
+
 namespace profundus::wallet_lab {
 RecordKey Key(const tx::Digest& chain,const tx::Digest& commitment) {
     return {"profundus-lab-envelope-v1",{chain,commitment}};
