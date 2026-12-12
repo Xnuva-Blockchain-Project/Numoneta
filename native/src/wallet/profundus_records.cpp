@@ -532,3 +532,52 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
 }
 }
 }
+
+namespace profundus::wallet_native {
+std::optional<wallet::PublicPair> GetProtectedRecord(
+    ChainstateManager& manager,::wallet::CWallet& owner,bool create) noexcept
+{
+    try {
+        LOCK(cs_main);
+        if (!CustodyAvailable(manager)) return {};
+        TRY_LOCK(owner.cs_wallet,wallet_lock);
+        if (!wallet_lock || !owner.HaveChain() || owner.IsScanning() ||
+            owner.chain().getBlockHash(0)!=manager.GetConsensus().hashGenesisBlock ||
+            owner.GetLastBlockHash()!=manager.ActiveChainstate().m_chain.Tip()->GetBlockHash()) return {};
+        const auto& genesis=manager.GetConsensus().hashGenesisBlock;
+        return create?CreateRecordHeld(owner,genesis):RecoverRecordHeld(owner,genesis);
+    } catch (...) { return {}; }
+}
+
+std::optional<CMutableTransaction> BuildProtectedPayment(
+    ChainstateManager& manager,::wallet::CWallet& owner,const std::vector<COutPoint>& points,
+    const CScript& destination,CAmount amount,CAmount fee) noexcept
+{
+    try {
+        LOCK(cs_main);
+        if (!CustodyAvailable(manager)) return {};
+        return BuildProtectedPaymentHeld(manager,owner,points,destination,amount,fee);
+    } catch (...) { return {}; }
+}
+
+std::optional<wallet_lab::SpendPreview> PreviewSpend(
+    ChainstateManager& manager,::wallet::CWallet& owner,const CTransaction& transaction) noexcept
+{
+    try {
+        LOCK(cs_main);
+        if (!CustodyAvailable(manager)) return {};
+        return PreviewSpendHeld(manager,owner,transaction);
+    } catch (...) { return {}; }
+}
+
+std::optional<CMutableTransaction> SignSpend(
+    ChainstateManager& manager,::wallet::CWallet& owner,const CTransaction& transaction,
+    const uint256& approved_tip,const tx::Digest& approved_digest,CAmount max_fee) noexcept
+{
+    try {
+        LOCK(cs_main);
+        if (!CustodyAvailable(manager)) return {};
+        return SignSpendHeld(manager,owner,transaction,approved_tip,approved_digest,max_fee);
+    } catch (...) { return {}; }
+}
+}
