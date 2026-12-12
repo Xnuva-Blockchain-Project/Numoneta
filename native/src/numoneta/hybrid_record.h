@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-#include <numoneta/hybrid_history.h>
+#include <numoneta/hybrid_history_types.h>
+#include <chain.h>
+#include <numoneta/historical.hpp>
+#include <numoneta/policy.hpp>
+#include <limits>
 #include <serialize.h>
 
 namespace numoneta::candidate {
@@ -10,6 +14,7 @@ struct HybridRecord {
     uint32_t format{1};
     uint256 parent{};
     HybridHistory history{};
+    bool operator==(const HybridRecord&) const = default;
     SERIALIZE_METHODS(HybridRecord,obj)
     {
         uint256 work;
