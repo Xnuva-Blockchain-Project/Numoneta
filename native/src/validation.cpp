@@ -36,6 +36,9 @@
 #include <kernel/warning.h>
 #include <logging/timer.h>
 #include <node/blockstorage.h>
+#ifdef NUMONETA_NATIVE_SHIELD
+#include <node/profundus_adapter.h>
+#endif
 #include <node/utxo_snapshot.h>
 #include <policy/ephemeral_policy.h>
 #include <policy/policy.h>
@@ -2506,7 +2509,31 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_forks),
              Ticks<MillisecondsDouble>(m_chainman.time_forks) / m_chainman.num_blocks_total);
 
+    const auto& shield_params = params.GetConsensus();
+    const bool shield_active = shield_params.NumonetaShieldActive(pindex->nHeight);
+    if (shield_active) {
+        if (!(flags & SCRIPT_VERIFY_WITNESS))
+            return state.Error("numoneta-shield-witness-prerequisite");
+        script_check_reason = "Numoneta mandatory Shield verification";
+    }
     const bool fScriptChecks{!!script_check_reason};
+#ifdef NUMONETA_NATIVE_SHIELD
+    std::optional<profundus::core_adapter::CandidateBlockSession> protected_session;
+    std::optional<profundus::core_adapter::CandidateQueue> protected_queue;
+    if (shield_active) {
+        const auto budget = profundus::core_adapter::NumonetaShieldBudget(shield_params, pindex->nHeight);
+        if (!budget) return state.Error("numoneta-shield-budget-unavailable");
+        try {
+            protected_session.emplace(budget->cost_per_protected_input, budget->limit,
+                profundus::validation::LabEncoding::regtest_v2);
+            protected_queue.emplace(2, 0);
+        } catch (...) {
+            return state.Error("numoneta-shield-local-setup");
+        }
+    }
+#else
+    if (shield_active) return state.Error("numoneta-shield-provider-unavailable");
+#endif
     const kernel::ChainstateRole role{GetRole()};
     if (script_check_reason != m_last_script_check_reason_logged && role.validated && !role.historical) {
         if (fScriptChecks) {
@@ -2586,6 +2613,20 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             break;
         }
 
+#ifdef NUMONETA_NATIVE_SHIELD
+        if (protected_session && !tx.IsCoinBase()) {
+            using D = profundus::core_adapter::CandidateDisposition;
+            const auto outcome = protected_session->CheckNext(
+                tx, view, shield_params.hashGenesisBlock, true,
+                nullptr, nullptr, &*protected_queue);
+            const auto disposition = profundus::core_adapter::TransportCandidate(outcome.result, state);
+            if (disposition == D::reject_candidate) {
+                state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
+                              "numoneta-shield-protected-rejected");
+            }
+            if (disposition != D::continue_legacy || !state.IsValid()) break;
+        }
+#endif
         if (!tx.IsCoinBase() && fScriptChecks)
         {
             bool fCacheResults = fJustCheck; /* Don't cache results if we're actually connecting blocks (still consult the cache, though) */
