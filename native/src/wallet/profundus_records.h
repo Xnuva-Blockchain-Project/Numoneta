@@ -30,6 +30,9 @@ struct Record {
 };
 // Structural startup validation never claims cryptographic ownership.
 [[nodiscard]] bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept;
+// Read-only availability gate. A configured chain alone does not enable
+// custody: the immutable wallet format must also be supported.
+[[nodiscard]] bool CustodyAvailable(ChainstateManager& manager) noexcept;
 // Structural discovery only; not a balance or proof of ownership.
 [[nodiscard]] std::optional<CScript> TrackedScript(::wallet::CWallet& owner) noexcept;
 // Caller must hold cs_wallet and establish complete rescan coverage.
