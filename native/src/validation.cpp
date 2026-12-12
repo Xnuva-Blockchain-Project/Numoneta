@@ -909,6 +909,23 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckTxInputs
     }
 
+    // Reserve the proposed Shield witness format in mainnet relay until
+    // mandatory native authorization and activation are integrated together.
+    // This is policy only: historical block replay is deliberately unchanged.
+    if (monetary_params.numoneta_historical) {
+        const auto reserved_shield = [](const CScript& script) {
+            return script.size() == 34 && script[0] == OP_2 && script[1] == 32;
+        };
+        for (const auto& output : tx.vout) {
+            if (reserved_shield(output.scriptPubKey))
+                return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "numoneta-shield-relay-held");
+        }
+        for (const auto& input : tx.vin) {
+            if (reserved_shield(m_view.AccessCoin(input.prevout).out.scriptPubKey))
+                return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "numoneta-shield-relay-held");
+        }
+    }
+
     if (m_pool.m_opts.require_standard && !AreInputsStandard(tx, m_view)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
