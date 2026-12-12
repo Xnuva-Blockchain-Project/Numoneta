@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <numoneta/stake_kernel.h>
+#include <numoneta/stake_framing.h>
+#include <limits>
+
+namespace numoneta::candidate {
+// In-memory candidate history only. Native durable storage, branch undo and
+// verified proof admission must be integrated together before use in fork choice.
+struct ProofLane {
+    uint64_t count{0};
+    uint32_t prior_time{0},last_time{0},last_bits{0};
+    uint256 last_block{};
+};
+struct HybridHistory {
+    uint256 block{},work_anchor{},modifier{};
+    int height{-1};
+    arith_uint256 proven_work{};
+    ProofLane work{},stake{};
+    CAmount ordinary_issued{0};
+};
+
+inline std::optional<HybridHistory> HistoricalProofAnchor(const CBlockIndex& parent,
+    CAmount authenticated_ordinary_issued)
+{
+    const auto expected=uint256::FromHex("00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538");
+    if (!expected || !parent.phashBlock || parent.nHeight!=historical::TIP_HEIGHT ||
+        !parent.IsValid(BLOCK_VALID_SCRIPTS) || parent.nChainWork==0 ||
+        authenticated_ordinary_issued!=profundus::HISTORICAL) return {};
+    const auto* genesis=parent.GetAncestor(0);
+    if (!genesis || genesis->GetBlockHash()!=*expected) return {};
+    // The exact historical tip must be authenticated by the caller using
+    // the canonical historical checkpoint before constructing this anchor.
+    HybridHistory result;
+    result.block=parent.GetBlockHash();
+    result.work_anchor=result.block;
+    result.modifier=NextStakeModifier(result.block,*expected);
+    result.height=parent.nHeight;
+    result.proven_work=parent.nChainWork;
+    result.ordinary_issued=authenticated_ordinary_issued;
+    return result;
+}
+
+// Caller must supply a fully authenticated proof and checked reward claim.
+// Never call on unverified headers or use this as a proof validity test.
+inline std::optional<HybridHistory> AdvanceVerifiedHistory(
+    const HybridHistory& parent,const CBlockHeader& header,
+    uint32_t authenticated_bits,const std::optional<COutPoint>& kernel,
+    CAmount verified_ordinary_issued)
+{
+    if (parent.height<historical::TIP_HEIGHT ||
+        parent.height==std::numeric_limits<int>::max() ||
+        parent.block.IsNull() || parent.work_anchor.IsNull() || parent.proven_work==0 ||
+        header.hashPrevBlock!=parent.block || !header.nTime ||
+        header.nBits!=authenticated_bits ||
+        parent.ordinary_issued<profundus::HISTORICAL ||
+        verified_ordinary_issued<parent.ordinary_issued ||
+        verified_ordinary_issued>profundus::ORDINARY_CAP) return {};
+    const bool stake=DeclaresStake(header.nVersion);
+    if (stake!=kernel.has_value() || (kernel && kernel->IsNull()) ||
+        (stake && parent.height==historical::TIP_HEIGHT)) return {};
+    HybridHistory next=parent;
+    next.block=header.GetHash();
+    ++next.height;
+    next.ordinary_issued=verified_ordinary_issued;
+    auto& lane=stake?next.stake:next.work;
+    if (lane.count==std::numeric_limits<uint64_t>::max()) return {};
+    ++lane.count;
+    lane.prior_time=lane.last_time;
+    lane.last_time=header.nTime;
+    lane.last_bits=header.nBits;
+    lane.last_block=next.block;
+    if (!stake) {
+        const auto credit=GetBlockProof(header);
+        const auto total=parent.proven_work+credit;
+        if (credit==0 || total<=parent.proven_work) return {};
+        next.proven_work=total;
+        next.work_anchor=next.block;
+    }
+    next.modifier=NextStakeModifier(kernel?kernel->hash.ToUint256():next.block,parent.modifier);
+    return next;
+}
+
+// Uminta's deterministic ordering, for independently authenticated records
+// on this same historical anchor only. No production fork-choice call site.
+inline int CompareVerifiedHistory(const HybridHistory& a,const HybridHistory& b)
+{
+    if (a.proven_work!=b.proven_work) return a.proven_work>b.proven_work?1:-1;
+    if (a.work_anchor!=b.work_anchor) return b.work_anchor<a.work_anchor?1:-1;
+    if (a.height!=b.height) return a.height>b.height?1:-1;
+    if (a.block!=b.block) return b.block<a.block?1:-1;
+    return 0;
+}
+} // namespace numoneta::candidate
