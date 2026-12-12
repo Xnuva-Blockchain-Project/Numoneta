@@ -88,6 +88,29 @@ bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept
 }
 
 
+std::optional<CScript> TrackedScript(::wallet::CWallet& owner) noexcept
+{
+    try {
+        AssertLockHeld(owner.cs_wallet);
+        if (!owner.IsWalletFlagSet(::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD)) return {};
+        auto batch=owner.GetDatabase().MakeBatch();
+        Record record;
+        if (!batch->Read(RECORD_KEY,record) || !Shape(record)) return {};
+        return CScript()<<OP_2<<std::vector<unsigned char>(record.commitment.begin(),record.commitment.end());
+    } catch(...) {return {};}
+}
+
+bool MarkCoverage(::wallet::CWallet& owner,const uint256& scanned_tip) noexcept
+{
+    try {
+        AssertLockHeld(owner.cs_wallet);
+        const auto script=TrackedScript(owner);
+        if(!script || scanned_tip.IsNull()) return false;
+        auto batch=owner.GetDatabase().MakeBatch();
+        return batch->Write(std::string{"numoneta-protected-coverage-v1"},std::make_pair(*script,scanned_tip));
+    } catch(...) {return false;}
+}
+
 // Internal staged routines. No public callers; mandatory flag remains
 // unrecognized until loader and tracking integration is complete.
 namespace {
