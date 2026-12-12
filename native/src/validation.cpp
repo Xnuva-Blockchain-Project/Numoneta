@@ -912,10 +912,15 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         return false; // state filled in by CheckTxInputs
     }
 
-    // Reserve the proposed Shield witness format in mainnet relay until
-    // mandatory native authorization and activation are integrated together.
-    // This is policy only: historical block replay is deliberately unchanged.
-    if (monetary_params.numoneta_historical) {
+    // Relay requires a confirmed active tip, not merely next-block activation.
+    // Keep the reservation in provider-disabled and unsynchronized builds.
+    bool shield_relay = false;
+#ifdef NUMONETA_NATIVE_SHIELD
+    shield_relay = monetary_params.NumonetaShieldActive(m_active_chainstate.m_chain.Height()) &&
+        !m_active_chainstate.m_chainman.IsInitialBlockDownload() &&
+        (GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman) & SCRIPT_VERIFY_WITNESS);
+#endif
+    if (monetary_params.numoneta_historical && !shield_relay) {
         const auto reserved_shield = [](const CScript& script) {
             return script.size() == 34 && script[0] == OP_2 && script[1] == 32;
         };
@@ -929,7 +934,7 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
         }
     }
 
-    if (m_pool.m_opts.require_standard && !AreInputsStandard(tx, m_view)) {
+    if (m_pool.m_opts.require_standard && !AreInputsStandard(tx, m_view, shield_relay)) {
         return state.Invalid(TxValidationResult::TX_INPUTS_NOT_STANDARD, "bad-txns-nonstandard-inputs");
     }
 
@@ -1173,6 +1178,65 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     TxValidationState& state = ws.m_state;
 
     constexpr script_verify_flags scriptVerifyFlags = STANDARD_SCRIPT_VERIFY_FLAGS;
+
+#ifdef NUMONETA_NATIVE_SHIELD
+    const auto& manager = m_active_chainstate.m_chainman;
+    const auto& shield_params = manager.GetConsensus();
+    if (shield_params.NumonetaShieldActive(m_active_chainstate.m_chain.Height())) {
+        using namespace profundus;
+        using D = core_adapter::CandidateDisposition;
+        const auto is_protected = [](const CScript& script) {
+            return validation::protected_script({script.data(), script.size()},
+                validation::LabEncoding::regtest_v2);
+        };
+        const bool protected_spend = std::any_of(tx.vin.begin(), tx.vin.end(),
+            [&](const CTxIn& input) { return is_protected(m_view.AccessCoin(input.prevout).out.scriptPubKey); });
+        if (protected_spend) {
+            const auto budget = core_adapter::NumonetaShieldBudget(shield_params, m_active_chainstate.m_chain.Height());
+            if (!budget || manager.IsInitialBlockDownload() ||
+                !(GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), manager) & SCRIPT_VERIFY_WITNESS))
+                return state.Error("numoneta-shield-mempool-prerequisite");
+            try {
+                core_adapter::CandidateQueue queue(2, 0);
+                const auto outcome = core_adapter::CheckCandidate(tx, m_view,
+                    shield_params.hashGenesisBlock, true, *budget, nullptr, nullptr,
+                    &queue, validation::LabEncoding::regtest_v2);
+                const auto disposition = core_adapter::TransportCandidate(outcome.result, state);
+                if (disposition == D::defer_local) return false;
+                if (disposition == D::reject_candidate) {
+                    if (outcome.result == validation::Result::over_budget)
+                        return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "numoneta-shield-work-limit");
+                    return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, "numoneta-shield-protected-rejected");
+                }
+                if (outcome.result != validation::Result::protected_inputs_valid)
+                    return state.Error("numoneta-shield-mempool-inconsistent");
+                auto& data = ws.m_precomputed_txdata;
+                if (!data.m_spent_outputs_ready) {
+                    std::vector<CTxOut> outputs;
+                    outputs.reserve(tx.vin.size());
+                    for (const auto& input : tx.vin) outputs.push_back(m_view.AccessCoin(input.prevout).out);
+                    data.Init(tx, std::move(outputs));
+                }
+                // Match Uminta: relax unknown-witness policy only on the exact
+                // authenticated Shield input; never cache mixed-flag results.
+                for (unsigned i = 0; i < tx.vin.size(); ++i) {
+                    auto flags = scriptVerifyFlags;
+                    if (is_protected(data.m_spent_outputs[i].scriptPubKey))
+                        flags &= ~SCRIPT_VERIFY_DISCOURAGE_UPGRADABLE_WITNESS_PROGRAM;
+                    CScriptCheck check(data.m_spent_outputs[i], tx, GetValidationCache().m_signature_cache,
+                        i, flags, true, &data);
+                    if (const auto result = check(); result.has_value())
+                        return state.Invalid(TxValidationResult::TX_NOT_STANDARD,
+                            strprintf("mempool-script-verify-flag-failed (%s)", ScriptErrorString(result->first)),
+                            result->second);
+                }
+                return true;
+            } catch (...) {
+                return state.Error("numoneta-shield-mempool-local-error");
+            }
+        }
+    }
+#endif
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
