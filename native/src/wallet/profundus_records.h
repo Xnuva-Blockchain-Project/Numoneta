@@ -30,6 +30,10 @@ struct Record {
 };
 // Structural startup validation never claims cryptographic ownership.
 [[nodiscard]] bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept;
+// Structural discovery only; not a balance or proof of ownership.
+[[nodiscard]] std::optional<CScript> TrackedScript(::wallet::CWallet& owner) noexcept;
+// Caller must hold cs_wallet and establish complete rescan coverage.
+[[nodiscard]] bool MarkCoverage(::wallet::CWallet& owner,const uint256& scanned_tip) noexcept;
 }
 
 namespace profundus::wallet_lab {
