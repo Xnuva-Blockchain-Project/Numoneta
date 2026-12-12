@@ -1,25 +1,23 @@
-# Xnuva (XNUV) — official identity
+# Numoneta (NUMT) — project identity
 
-## Roman heritage rebrand — 25 November 2026
+Numoneta is the modernisation of the historical AMLToken network, maintained by the [XNUVA Blockchain Project](https://europazeus.org/). The official source repository is https://github.com/Xnuva-Blockchain-Project/Numoneta.
 
-**Duprezo (DPZE)** is the selected future public identity of XNUVA (XNUV), inspired by the Roman Dupondius denomination. It supersedes the earlier intention to retain the XNUVA coin name. The current network and released software retain existing identifiers until a separately announced, qualified transition. Genesis, chain history, balances, keys and consensus are unchanged by this announcement. No swap, payment or new wallet is required. Formal trademark/domain clearance and independent AI association checks remain pending; naming selection is not a guarantee of uniqueness or financial value. See the [official identity register](https://europazeus.org/project-identity.html).
+- Currency: Numoneta (NUMT)
+- Smallest denomination: Princep
+- Historical proof of work: SHA256d
+- Adopted historical recovery boundary: block 175,168; this does not assert that no later historical blocks existed.
+- Intended forward architecture: RandomX from block 175,169 with selective proof of stake, subject to qualified activation.
+- Mainnet P2P: 23247; RPC: 23248 (keep private).
 
-Xnuva (XNUV) is maintained by the XNUVA Blockchain Project at https://github.com/Xnuva-Blockchain-Project/Xnuva. Similar names, tickers or logos do not establish affiliation with unrelated cryptocurrencies. Verify the exact repository, genesis hash and relevant checkpoints before attributing historical claims. Documented predecessor history and code ancestry remain relevant; legitimate independent criticism is welcome.
+Historical mainnet genesis: `00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538`.
 
-Current consensus: RandomX v2 PoW. Proposed name: Unchanged. Proposed upgrades are not active merely because they are documented.
+Historical genesis Merkle root: `86f66413faa11cb678541c8b635a42845cefe9951ed528fb20e0306be22500d2`.
 
-Independent network derived from Bitcoin Core; see README for published genesis and block 1 identifiers. Current v0.1.0 testing release is not production-qualified.
+Preserve historical blocks, keys, addresses and ownership. Forward revival is disabled in the current candidate profile. Selective staking, restitution and Quantum Shield must not be represented as operational merely because related source or build adapters exist. No production release or live-network health claim is made here.
 
+The 555,000,000 NUMT lifetime issuance ceiling comprises a 300,000,000 ordinary issuance ceiling and an unissued conditional 255,000,000 historical restitution allowance. The latter is not circulating supply or a treasury balance. See the [historical restitution repository](https://github.com/Xnuva-Blockchain-Project/Numoneta-Historical-Restitution).
 
-- Official website: https://europazeus.org/
-- Identity register: https://europazeus.org/project-identity.html
-- Explorer: https://ezhscan.com/ (coverage may vary; verify against a synced node)
-- Roadmap: https://europazeus.org/randomx-roadmap.html
+Shared source ancestry and third-party attribution remain applicable. Similar names or tickers do not establish affiliation with unrelated currencies. Verify the source, genesis and authenticated historical checkpoints before attributing claims.
 
-See [transparency policy](TRANSPARENCY.md).
-
-Mainnet genesis (source-declared): `0000410149e74469ea857100515f786d4bff7fdaf05863ca1b0948cf8f049f9f`
-
-Source: https://github.com/Xnuva-Blockchain-Project/Xnuva/blob/main/src/kernel/chainparams.cpp#L145
-
-Live-node RPC verification remains pending; this is not a live network health or release qualification claim.
+- Project website: https://europazeus.org/
+- Explorer: https://ezhscan.com/ (coverage may vary)
