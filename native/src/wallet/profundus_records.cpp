@@ -81,6 +81,19 @@ std::optional<wallet::PublicPair> Unwrap(const Record& record,
     return wallet::recover_public(record.chain,record.commitment,wrap,record.encrypted);
 }
 }
+bool CustodyAvailable(ChainstateManager& manager) noexcept
+{
+    try {
+        LOCK(cs_main);
+        const auto* tip=manager.ActiveChainstate().m_chain.Tip();
+        return (::wallet::KNOWN_WALLET_FLAGS & ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) &&
+            tip && !manager.IsInitialBlockDownload() &&
+            IsCandidateChain(Raw(manager.GetConsensus().hashGenesisBlock)) &&
+            manager.GetConsensus().NumonetaShieldActive(tip->nHeight) &&
+            (GetBlockScriptFlags(*tip,manager)&SCRIPT_VERIFY_WITNESS);
+    } catch (...) { return false; }
+}
+
 bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept
 {
     try {
