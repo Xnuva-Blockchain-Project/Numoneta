@@ -185,10 +185,10 @@
     {
       "id": "WALLET_GUI",
       "repository": "Xnuva-Blockchain-Project/Wallet-GUI",
-      "revision": "d6b521761082c392ab12c0a3b40fbf80d7d4cffb",
-      "status": "reference-candidate",
-      "qualification": "Uminta F10 initial source pin 85823e4f93becfaf5fbff5f82f54d08216f4a7a1; released alpha pin not yet reconciled",
-      "native_status": "Shared Qt presentation dependency; host callbacks and compilation qualification pending"
+      "revision": "5323d2774867de898aabbb9e6deafb2122e4903e",
+      "status": "shared-delta-candidate",
+      "qualification": "Optional held balance extension on development/optional-held-balance; shared and consumer build/review pending; released Uminta pin reconciliation pending",
+      "native_status": "Shared presentation, scoped native callbacks and held balance mapping; activation held"
     }
   ],
   "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
@@ -215,7 +215,7 @@
     "RETARGET": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected",
     "HRR": "Accounting and eligibility preview; evidence authentication and issuance inactive",
     "POS": "Numoneta-specific eligibility preview; shared hybrid engine remains foundation",
-    "WALLET_GUI": "Pinned shared presentation candidate; no custody activation or producer change"
+    "WALLET_GUI": "Shared presentation, scoped native callbacks and held balance mapping; activation held"
   },
   "pending_shared_upgrades": {}
 }
