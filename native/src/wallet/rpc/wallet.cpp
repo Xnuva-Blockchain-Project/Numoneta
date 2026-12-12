@@ -1092,6 +1092,56 @@ static RPCHelpMan signprotectedspend()
         }};
 }
 
+static RPCHelpMan getprotectedwallet()
+{
+    return RPCHelpMan{"getprotectedwallet",
+        "Return verified protected wallet inventory, separately from ordinary balances. Coinbase spending remains held.",
+        {},
+        RPCResult{RPCResult::Type::OBJ,"","Protected inventory",{
+            {RPCResult::Type::STR_HEX,"tip","Active tip"},
+            {RPCResult::Type::STR_AMOUNT,"available_verified","Verified payment funds"},
+            {RPCResult::Type::STR_AMOUNT,"confirmed_reserved","Reserved funds"},
+            {RPCResult::Type::STR_AMOUNT,"confirmed_coinbase_held","Coinbase funds held from payment"},
+            {RPCResult::Type::STR_AMOUNT,"pending_incoming","Pending funds"},
+            {RPCResult::Type::NUM,"tracked_outputs","Tracked historical outputs"},
+            {RPCResult::Type::STR,"coverage","Historical scan coverage"},
+            {RPCResult::Type::NUM,"max_payment_inputs","Active Shield input budget"},
+            {RPCResult::Type::ARR,"spendable","Verified payment inputs",{
+                {RPCResult::Type::OBJ,"","Outpoint",{
+                    {RPCResult::Type::STR_HEX,"txid","Transaction identifier"},
+                    {RPCResult::Type::NUM,"vout","Output index"},
+                    {RPCResult::Type::STR_AMOUNT,"amount","Available value"}}}}}}},
+        RPCExamples{HelpExampleCli("getprotectedwallet","")},
+        [](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
+            auto owner=GetWalletForJSONRPCRequest(request);
+            if (!owner) return UniValue::VNULL;
+            auto& manager=ProtectedProductionManager(*owner);
+            owner->BlockUntilSyncedToCurrentChain();
+            const auto inventory=profundus::wallet_native::InspectTracked(manager,*owner);
+            if (!inventory) throw JSONRPCError(RPC_WALLET_ERROR,"Verified protected inventory unavailable");
+            const auto& balance=inventory->balance;
+            UniValue out(UniValue::VOBJ), spendable(UniValue::VARR);
+            out.pushKV("tip",balance.tip.GetHex());
+            out.pushKV("available_verified",ValueFromAmount(balance.available_verified));
+            out.pushKV("confirmed_reserved",ValueFromAmount(balance.confirmed_reserved));
+            out.pushKV("confirmed_coinbase_held",ValueFromAmount(balance.confirmed_coinbase_held));
+            out.pushKV("pending_incoming",ValueFromAmount(balance.pending_incoming));
+            out.pushKV("tracked_outputs",static_cast<uint64_t>(inventory->tracked_outputs));
+            out.pushKV("coverage",inventory->full_rescan_covered?"full-rescan":"unreconciled");
+            for(const auto& [point,amount]:inventory->spendable) {
+                UniValue item(UniValue::VOBJ);
+                item.pushKV("txid",point.hash.ToString());
+                item.pushKV("vout",point.n);
+                item.pushKV("amount",ValueFromAmount(amount));
+                spendable.push_back(item);
+            }
+            const auto& shield=manager.GetConsensus().numoneta_shield;
+            out.pushKV("max_payment_inputs",shield.Valid()?
+                std::min<uint64_t>(shield.block_limit/shield.protected_cost,profundus::tx::MAX_RECORDS):0);
+            out.pushKV("spendable",spendable);
+            return out;
+        }};
+}
 #endif
 
 std::span<const CRPCCommand> GetWalletRPCCommands()
@@ -1124,6 +1174,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &createprotectedpayment},
         {"wallet", &previewprotectedspend},
         {"wallet", &signprotectedspend},
+        {"wallet", &getprotectedwallet},
 #endif
         {"wallet", &importdescriptors},
         {"wallet", &importprunedfunds},
