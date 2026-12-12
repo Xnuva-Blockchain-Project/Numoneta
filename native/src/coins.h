@@ -7,6 +7,8 @@
 #define BITCOIN_COINS_H
 
 #include <attributes.h>
+#include <numoneta/hybrid_record.h>
+#include <map>
 #include <compressor.h>
 #include <core_memusage.h>
 #include <memusage.h>
@@ -316,8 +318,11 @@ private:
  * perform optimizations such as moving the coin out of the CCoinsCachEntry instead
  * of copying it.
  */
+using HybridRecords = std::map<uint256, numoneta::candidate::HybridRecord>;
+
 struct CoinsViewCacheCursor
 {
+    const HybridRecords* hybrid_records{nullptr};
     //! If will_erase is not set, iterating through the cursor will erase spent coins from the map,
     //! and other coins will be unflagged (removing them from the linked list).
     //! If will_erase is set, the underlying map and linked list will not be modified,
@@ -380,6 +385,7 @@ public:
 
     //! Retrieve the block hash whose state this CCoinsView currently represents
     virtual uint256 GetBestBlock() const;
+    virtual std::optional<numoneta::candidate::HybridRecord> GetHybridAt(const uint256& block) const;
 
     //! Retrieve the range of blocks that may have been only partially written.
     //! If the database is in a consistent state, the result is the empty vector.
@@ -414,6 +420,7 @@ public:
     std::optional<Coin> PeekCoin(const COutPoint& outpoint) const override;
     bool HaveCoin(const COutPoint &outpoint) const override;
     uint256 GetBestBlock() const override;
+    std::optional<numoneta::candidate::HybridRecord> GetHybridAt(const uint256& block) const override;
     std::vector<uint256> GetHeadBlocks() const override;
     void SetBackend(CCoinsView &viewIn);
     void BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashBlock) override;
@@ -434,6 +441,7 @@ protected:
      * declared as "const".
      */
     mutable uint256 hashBlock;
+    HybridRecords m_hybrid_records;
     mutable CCoinsMapMemoryResource m_cache_coins_memory_resource{};
     /* The starting sentinel of the flagged entry circular doubly linked list. */
     mutable CoinsCachePair m_sentinel;
@@ -466,7 +474,10 @@ public:
     std::optional<Coin> PeekCoin(const COutPoint& outpoint) const override;
     bool HaveCoin(const COutPoint &outpoint) const override;
     uint256 GetBestBlock() const override;
+    std::optional<numoneta::candidate::HybridRecord> GetHybridAt(const uint256& block) const override;
     void SetBestBlock(const uint256 &hashBlock);
+    // Only for authenticated candidate transitions; no public admission.
+    bool StageHybrid(const numoneta::candidate::HybridRecord& record);
     void BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashBlock) override;
     std::unique_ptr<CCoinsViewCursor> Cursor() const override {
         throw std::logic_error("CCoinsViewCache cursor iteration not supported.");
