@@ -483,6 +483,9 @@ if(NUMONETA_ENABLE_QUANTUMSHIELD)
   target_compile_definitions(bitcoin_node PRIVATE NUMONETA_NATIVE_SHIELD=1)
   target_link_libraries(bitcoin_node PRIVATE profundus_validation OpenSSL::Crypto)
   target_sources(bitcoin_wallet PRIVATE wallet/profundus_records.cpp)
+  # Compile native discovery/rescan safeguards with the shared provider.
+  # The mandatory record flag and public custody operations remain held.
+  target_compile_definitions(bitcoin_wallet PRIVATE NUMONETA_NATIVE_PROTECTED_CUSTODY=1)
   target_link_libraries(bitcoin_wallet PRIVATE profundus_wallet_keys OpenSSL::Crypto)
 endif()
 
