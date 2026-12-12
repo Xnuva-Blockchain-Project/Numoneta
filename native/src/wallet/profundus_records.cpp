@@ -2,6 +2,7 @@
 #include <wallet/profundus_records.h>
 #include <wallet/wallet.h>
 #include <wallet/crypter.h>
+#include <wallet/walletdb.h>
 #include <crypto/hmac_sha256.h>
 #include <kernel/chainparams.h>
 #include <validation.h>
@@ -40,6 +41,42 @@ bool Shape(const Record& record)
         std::equal(record.commitment.begin(),record.commitment.end(),record.encrypted.begin()+36);
 }
 
+bool LocalEncryptedWallet(::wallet::CWallet& owner)
+{
+    AssertLockHeld(owner.cs_wallet);
+    return owner.GetDatabase().Format()=="sqlite" &&
+        owner.IsWalletFlagSet(::wallet::WALLET_FLAG_DESCRIPTORS) &&
+        !owner.IsWalletFlagSet(::wallet::WALLET_FLAG_DISABLE_PRIVATE_KEYS) &&
+        !owner.IsWalletFlagSet(::wallet::WALLET_FLAG_EXTERNAL_SIGNER) &&
+        owner.HasEncryptionKeys() && owner.HaveCryptedKeys() && !owner.IsLocked();
+}
+::wallet::CKeyingMaterial Derive(const ::wallet::CKeyingMaterial& master,
+    const Record& record)
+{
+    static constexpr unsigned char domain[]="NUMT-NATIVE-PROTECTED-WRAP-V1";
+    ::wallet::CKeyingMaterial result(32);
+    CHMAC_SHA256(master.data(),master.size()).Write(domain,sizeof(domain)-1)
+        .Write(record.chain.data(),record.chain.size())
+        .Write(record.commitment.data(),record.commitment.size()).Finalize(result.data());
+    return result;
+}
+uint256 RecordIV(const Record& record)
+{
+    uint256 iv;
+    std::copy(record.commitment.begin(),record.commitment.end(),iv.begin());
+    return iv;
+}
+std::optional<wallet::PublicPair> Unwrap(const Record& record,
+    const ::wallet::CKeyingMaterial& master,::wallet::CKeyingMaterial& wrap)
+{
+    if(master.size()!=32 || !Shape(record)) return {};
+    const auto key=Derive(master,record);
+    if(!::wallet::DecryptSecret(key,record.wrapped,RecordIV(record),wrap) ||
+        wrap.size()!=32) return {};
+    // The shared AEAD envelope authenticates the entire recovered keypair.
+    // Successful CBC unpadding alone is never sufficient.
+    return wallet::recover_public(record.chain,record.commitment,wrap,record.encrypted);
+}
 }
 bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept
 {
@@ -51,6 +88,81 @@ bool ValidateRecord(::wallet::DatabaseBatch& batch,bool flagged) noexcept
 }
 
 
+// Internal staged routines. No public callers; mandatory flag remains
+// unrecognized until loader and tracking integration is complete.
+namespace {
+[[maybe_unused]] std::optional<wallet::PublicPair> CreateRecordHeld(::wallet::CWallet& owner,const uint256& genesis) noexcept
+{
+    try {
+        TRY_LOCK(owner.cs_wallet, wallet_lock);
+        if (!wallet_lock) return {};
+        const auto chain=Raw(genesis);
+        if (!(::wallet::KNOWN_WALLET_FLAGS & ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) ||
+            !IsCandidateChain(chain) || !LocalEncryptedWallet(owner) ||
+            owner.IsWalletFlagSet(::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD)) return {};
+        std::optional<wallet::PublicPair> result;
+        const auto flags=owner.GetWalletFlags() | ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD;
+        const bool ok=owner.WithEncryptionKey([&](const ::wallet::CKeyingMaterial& master){
+            if(master.size()!=32) return false;
+            ::wallet::CKeyingMaterial wrap(32);
+            GetStrongRandBytes(wrap);
+            const auto created=wallet::generate(chain,wrap);
+            if(!created) return false;
+            Record record;
+            record.chain=chain;
+            record.commitment=created->public_pair.commitment;
+            record.encrypted=created->encrypted;
+            const auto key=Derive(master,record);
+            std::vector<unsigned char> ciphertext;
+            if(!Shape(record) || !::wallet::EncryptSecret(key,wrap,RecordIV(record),ciphertext) ||
+                ciphertext.size()!=record.wrapped.size()) return false;
+            std::copy(ciphertext.begin(),ciphertext.end(),record.wrapped.begin());
+            // Validate the exact persisted form before exposing a public key.
+            ::wallet::CKeyingMaterial recovered;
+            if(!Unwrap(record,master,recovered)) return false;
+            auto batch=owner.GetDatabase().MakeBatch();
+            if(!batch->TxnBegin()) return false;
+            if(!ValidateRecord(*batch,false) ||
+                !batch->Write(RECORD_KEY,record,false) ||
+                !batch->Write(::wallet::DBKeys::FLAGS,flags) ||
+                !batch->TxnCommit()) {
+                if(batch->HasActiveTxn()) batch->TxnAbort();
+                return false;
+            }
+            // The flag and record were committed in the same native DB
+            // transaction. In-memory state follows only after commit.
+            if(!owner.LoadWalletFlags(flags)) return false;
+            result=created->public_pair;
+            return true;
+        });
+        return ok?result:std::nullopt;
+    } catch(...) {return {};}
+}
+
+[[maybe_unused]] std::optional<wallet::PublicPair> RecoverRecordHeld(::wallet::CWallet& owner,const uint256& genesis) noexcept
+{
+    try {
+        TRY_LOCK(owner.cs_wallet, wallet_lock);
+        if (!wallet_lock) return {};
+        const auto chain=Raw(genesis);
+        if(!IsCandidateChain(chain) || !LocalEncryptedWallet(owner) ||
+            !owner.IsWalletFlagSet(::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD)) return {};
+        Record record;
+        {
+            auto batch=owner.GetDatabase().MakeBatch();
+            if(!batch->Read(RECORD_KEY,record) || record.chain!=chain || !Shape(record)) return {};
+        }
+        std::optional<wallet::PublicPair> result;
+        const bool ok=owner.WithEncryptionKey([&](const ::wallet::CKeyingMaterial& master){
+            ::wallet::CKeyingMaterial wrap;
+            result=Unwrap(record,master,wrap);
+            return result.has_value();
+        });
+        return ok?result:std::nullopt;
+    } catch(...) {return {};}
+}
+
+}
 }
 
 namespace profundus::wallet_lab {
