@@ -5,6 +5,11 @@
 #include <hash.h>
 #include <pubkey.h>
 #include <script/interpreter.h>
+#ifdef NUMONETA_NATIVE_SHIELD
+#include <node/profundus_adapter.h>
+#include <consensus/validation.h>
+#include <memory>
+#endif
 
 namespace numoneta::candidate {
 // Detached candidate proof only. Historical block serialization unchanged.
@@ -60,4 +65,64 @@ inline bool CheckClassicalStakeAuthorization(const CBlock& block,const Coin& pri
     return key.Verify(StakeHeaderDigest(genesis,block),
         std::vector<unsigned char>(detached_signature.begin(),detached_signature.end()));
 }
+// Candidate only: the caller must authenticate the parent view, kernel,
+// expected target, and block-wide witness commitment before invoking this.
+// Neither a valid signature nor this return value establishes block validity.
+enum class StakeAuthorization { Valid, Invalid, LocalError };
+#ifdef NUMONETA_NATIVE_SHIELD
+inline StakeAuthorization CheckProtectedStakeAuthorization(
+    const CBlock& block,const CCoinsViewCache& parent_view,
+    const COutPoint& expected_point,int height,const Consensus::Params& params,
+    std::span<const unsigned char> detached_signature)
+{
+    using S=StakeAuthorization;
+    using namespace profundus;
+    try {
+        const auto genesis=uint256::FromHex("00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538");
+        const auto budget=core_adapter::NumonetaShieldBudget(params,height);
+        if (!genesis || params.hashGenesisBlock!=*genesis || !budget) return S::LocalError;
+        if (block.hashPrevBlock!=parent_view.GetBestBlock() ||
+            block.vtx.size()<2 || detached_signature.size()!=tx::WITNESS_BYTES) return S::Invalid;
+        for (const auto& transaction:block.vtx) if (!transaction) return S::Invalid;
+        bool mutated=false;
+        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated ||
+            GetWitnessCommitmentIndex(block)==NO_WITNESS_COMMITMENT) return S::Invalid;
+        const auto principal=parent_view.GetCoin(expected_point);
+        if (!principal || principal->IsSpent()) return S::LocalError;
+        const auto& script=principal->out.scriptPubKey;
+        const auto& stake=*block.vtx[1];
+        if (!principal->ValidStakeEligibility() || principal->stake_eligible<=0 ||
+            script.size()!=34 || script[0]!=OP_2 || script[1]!=32 ||
+            !block.vtx[0]->IsCoinBase() || stake.IsCoinBase() ||
+            stake.vin.size()!=1 || stake.vin[0].prevout!=expected_point ||
+            stake.vout.size()<3 || stake.vout[0].nValue!=0 ||
+            stake.vout[0].scriptPubKey!=StakeMarker(block,height) ||
+            stake.vout[1]!=principal->out || stake.vout[2].scriptPubKey!=script)
+            return S::Invalid;
+        const auto match=tx::matches_output({script.data()+2,32},detached_signature);
+        if (match==tx::Result::operational_error) return S::LocalError;
+        if (match!=tx::Result::ok) return S::Invalid;
+        const auto witness=tx::parse_witness(detached_signature);
+        if (!witness) return S::Invalid;
+        std::unique_ptr<secp256k1_context,decltype(&secp256k1_context_destroy)>
+            classical(secp256k1_context_create(SECP256K1_CONTEXT_NONE),secp256k1_context_destroy);
+        pq::Provider provider;
+        if (!classical || !provider.ready()) return S::LocalError;
+        // Reserve the header authorization charge before checking the input.
+        auto remaining=*budget;
+        if (!tx::charge(remaining.used,1,remaining.cost_per_protected_input,remaining.limit))
+            return S::Invalid;
+        const validation::VerificationTask task{StakeBytes(StakeHeaderDigest(*genesis,block)),*witness};
+        const auto verified=validation::verify_task(StakeBytes(*genesis),task,classical.get(),&provider);
+        if (verified!=validation::Result::protected_inputs_valid)
+            return core_adapter::ClassifyCandidate(verified)==core_adapter::CandidateDisposition::reject_candidate?
+                S::Invalid:S::LocalError;
+        const auto outcome=core_adapter::CheckCandidate(stake,parent_view,*genesis,true,
+            remaining,classical.get(),&provider,nullptr,validation::LabEncoding::regtest_v2);
+        if (outcome.result==validation::Result::protected_inputs_valid) return S::Valid;
+        return core_adapter::ClassifyCandidate(outcome.result)==core_adapter::CandidateDisposition::reject_candidate?
+            S::Invalid:S::LocalError;
+    } catch (...) { return S::LocalError; }
+}
+#endif
 } // namespace numoneta::candidate
