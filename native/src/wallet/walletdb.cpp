@@ -22,6 +22,9 @@
 #include <wallet/migrate.h>
 #include <wallet/sqlite.h>
 #include <wallet/wallet.h>
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+#include <wallet/profundus_records.h>
+#endif
 
 #include <atomic>
 #include <optional>
@@ -449,12 +452,13 @@ static DBErrors LoadWalletFlags(CWallet* pwallet, DatabaseBatch& batch) EXCLUSIV
             return DBErrors::LEGACY_WALLET;
         }
     }
-    // Until native custody and tracking are complete, never open a wallet
-    // carrying a protected record, including an orphan without its flag.
-    if (batch.Exists(std::string{"numoneta-protected-record-v1"})) {
-        pwallet->WalletLogPrintf("Numoneta protected wallet custody is not yet available\n");
+    // Validate protected records after loading the encryption keys below.
+    // Binaries without the native adapter must not silently ignore them.
+#ifndef NUMONETA_NATIVE_PROTECTED_CUSTODY
+    if (pwallet->IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD) ||
+        batch.Exists(std::string{"numoneta-protected-record-v1"}))
         return DBErrors::TOO_NEW;
-    }
+#endif
     return DBErrors::LOAD_OK;
 }
 
@@ -1148,6 +1152,19 @@ DBErrors WalletBatch::LoadWallet(CWallet* pwallet)
 
         // Load decryption keys
         result = std::max(LoadDecryptionKeys(pwallet, *m_batch), result);
+
+        // Structural validation only; opening a wallet does not authorise
+        // protected receiving or spending. Never ignore orphaned records.
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+        const bool protected_record=pwallet->IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD);
+        if (!profundus::wallet_native::ValidateRecord(*m_batch,protected_record) ||
+            (protected_record && (pwallet->GetDatabase().Format()!="sqlite" ||
+                !pwallet->IsWalletFlagSet(WALLET_FLAG_DESCRIPTORS) ||
+                !pwallet->HasEncryptionKeys() || !pwallet->HaveCryptedKeys() ||
+                pwallet->IsWalletFlagSet(WALLET_FLAG_DISABLE_PRIVATE_KEYS) ||
+                pwallet->IsWalletFlagSet(WALLET_FLAG_EXTERNAL_SIGNER))))
+            return DBErrors::CORRUPT;
+#endif
 
         // Load tx records
         result = std::max(LoadTxRecords(pwallet, *m_batch, any_unordered), result);
