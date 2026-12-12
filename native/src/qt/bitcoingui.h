@@ -36,6 +36,7 @@ class SendCoinsRecipient;
 class UnitDisplayStatusBarControl;
 class WalletController;
 class WalletFrame;
+class QDockWidget;
 class WalletModel;
 class HelpMessageDialog;
 class ModalOverlay;
@@ -119,6 +120,7 @@ private:
     std::unique_ptr<interfaces::Handler> m_handler_question;
     ClientModel* clientModel = nullptr;
     WalletFrame* walletFrame = nullptr;
+    QDockWidget* m_numoneta_shield_dock{nullptr};
 
     UnitDisplayStatusBarControl* unitDisplayControl = nullptr;
     GUIUtil::ThemedLabel* labelWalletEncryptionIcon = nullptr;
