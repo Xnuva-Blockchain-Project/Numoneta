@@ -7,6 +7,8 @@
 #include <qt/bitcoingui.h>
 #ifdef NUMONETA_SHARED_WALLET_GUI
 #include <walletgui.h>
+#include <rpc/util.h>
+#include <consensus/amount.h>
 #include <QUrl>
 #include <univalue.h>
 #endif
@@ -609,11 +611,34 @@ void BitcoinGUI::createMenuBar()
                         snapshot.detail=QObject::tr("Protected receiving and spending remain held. Ordinary holdings are not automatically protected.");
                         return snapshot;
                     }
-                    // The initial shared page has no separate bucket for held
-                    // coinbase funds. Do not mislabel them as immature or zero.
-                    snapshot.status=QObject::tr("Protected wallet inventory presentation awaiting qualification");
-                    snapshot.detail=QObject::tr("Use verified native inventory RPCs. No balance is asserted here.");
+                    const auto inventory=node->executeRpc("getprotectedwallet",UniValue(UniValue::VARR),uri);
+                    if (!inventory.isObject() || !inventory["coverage"].isStr() ||
+                        inventory["coverage"].get_str()!="full-rescan") {
+                        snapshot.status=QObject::tr("Protected inventory not fully reconciled");
+                        return snapshot;
+                    }
+                    const std::array<const char*,4> keys={"available_verified","confirmed_reserved","confirmed_coinbase_held","pending_incoming"};
+                    std::array<CAmount,4> values{};
+                    CAmount total=0;
+                    for (size_t i=0;i<keys.size();++i) {
+                        if (!inventory[keys[i]].isNum()) throw std::runtime_error("Invalid protected inventory amount");
+                        values[i]=AmountFromValue(inventory[keys[i]]);
+                        if (!MoneyRange(values[i]) || values[i]>MAX_MONEY-total)
+                            throw std::runtime_error("Invalid protected inventory total");
+                        total+=values[i];
+                    }
+                    const auto format=[](CAmount amount) {return BitcoinUnits::formatWithUnit(BitcoinUnit::BTC,amount);};
+                    snapshot.amounts[0]=format(values[0]);
+                    snapshot.amounts[1]=format(values[1]);
+                    snapshot.amounts[3]=format(values[3]);
+                    snapshot.amounts[4]=format(total);
+                    snapshot.held_amount=format(values[2]);
+                    // The held category is not a maturity classification.
+                    // Leave immature and eligible stake unavailable until qualified.
+                    snapshot.status=QObject::tr("Verified protected inventory");
+                    snapshot.detail=QObject::tr("Other held holdings are coinbase outputs excluded from payment. Maturity and staking eligibility are not yet classified.");
                 } catch (...) {
+                    snapshot={};
                     snapshot.status=QObject::tr("Quantum Shield status unavailable");
                 }
                 return snapshot;
