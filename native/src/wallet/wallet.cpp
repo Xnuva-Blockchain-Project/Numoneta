@@ -69,6 +69,10 @@
 #include <wallet/transaction.h>
 #include <wallet/types.h>
 #include <wallet/walletdb.h>
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+#include <wallet/profundus_records.h>
+#include <stdexcept>
+#endif
 #include <wallet/walletutil.h>
 
 #include <algorithm>
@@ -1208,7 +1212,27 @@ bool CWallet::AddToWalletIfInvolvingMe(const CTransactionRef& ptx, const SyncTxS
 
         bool fExisted = mapWallet.contains(tx.GetHash());
         if (fExisted && !fUpdate) return false;
-        if (fExisted || IsMine(tx) || IsFromMe(tx))
+        bool protected_involvement=false;
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+        if (IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD)) {
+            const auto script=profundus::wallet_native::TrackedScript(*this);
+            if (!script) throw std::runtime_error("Native protected wallet record unavailable during transaction discovery");
+            for (const auto& output:tx.vout)
+                if (output.scriptPubKey==*script) { protected_involvement=true; break; }
+            if (!protected_involvement) {
+                for (const auto& input:tx.vin) {
+                    const auto* previous=GetWalletTx(input.prevout.hash);
+                    if (previous && input.prevout.n<previous->tx->vout.size() &&
+                        previous->tx->vout[input.prevout.n].scriptPubKey==*script) {
+                        protected_involvement=true; break;
+                    }
+                }
+            }
+        }
+#endif
+        // Persist protected history through the existing native transaction
+        // store; do NOT mark these scripts ordinarily spendable (IsMine/TXO).
+        if (fExisted || IsMine(tx) || IsFromMe(tx) || protected_involvement)
         {
             /* Check if any keys in the wallet keypool that were supposed to be unused
              * have appeared in a new transaction. If so, remove those keys from the keypool.
@@ -1537,7 +1561,7 @@ void CWallet::blockConnected(const ChainstateRole& role, const interfaces::Block
 
     // No need to scan block if it was created before the wallet birthday.
     // Uses chain max time and twice the grace period to adjust time for block time variability.
-    if (block.chain_time_max < m_birth_time.load() - (TIMESTAMP_WINDOW * 2)) return;
+    if (!IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD) && block.chain_time_max < m_birth_time.load() - (TIMESTAMP_WINDOW * 2)) return;
 
     // Scan block
     bool wallet_updated = false;
@@ -1866,7 +1890,7 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     ScanResult result;
 
     std::unique_ptr<FastWalletRescanFilter> fast_rescan_filter;
-    if (chain().hasBlockFilterIndex(BlockFilterType::BASIC)) fast_rescan_filter = std::make_unique<FastWalletRescanFilter>(*this);
+    if (!IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD) && chain().hasBlockFilterIndex(BlockFilterType::BASIC)) fast_rescan_filter = std::make_unique<FastWalletRescanFilter>(*this);
 
     WalletLogPrintf("Rescan started from block %s... (%s)\n", start_block.ToString(),
                     fast_rescan_filter ? "fast variant using block filters" : "slow variant inspecting all blocks");
@@ -2002,6 +2026,17 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     } else {
         WalletLogPrintf("Rescan completed in %15dms\n", Ticks<std::chrono::milliseconds>(reserver.now() - start_time));
     }
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+    if (IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD) &&
+        start_height==0 && !max_height && fUpdate && result.status==ScanResult::SUCCESS) {
+        LOCK(cs_wallet);
+        if (!result.last_scanned_height || *result.last_scanned_height!=GetLastBlockHeight() ||
+            result.last_scanned_block!=GetLastBlockHash() ||
+            !profundus::wallet_native::MarkCoverage(*this,result.last_scanned_block)) {
+            result.status=ScanResult::FAILURE;
+        }
+    }
+#endif
     return result;
 }
 
@@ -2116,9 +2151,29 @@ void CWallet::ResubmitWalletTransactions(node::TxBroadcast broadcast_method, boo
         // First filter for the transactions we want to rebroadcast.
         // We use a set with WalletTxOrderComparator so that rebroadcasting occurs in insertion order
         std::set<CWalletTx*, WalletTxOrderComparator> to_submit;
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+        const auto protected_script=profundus::wallet_native::TrackedScript(*this);
+        if (IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD) && !protected_script) return;
+#endif
         for (auto& [txid, wtx] : mapWallet) {
             // Only rebroadcast unconfirmed txs
             if (!wtx.isUnconfirmed()) continue;
+#ifdef NUMONETA_NATIVE_PROTECTED_CUSTODY
+            if (protected_script) {
+                // Discovery is not approval to broadcast. A protected
+                // spend/coinstake needs explicit protected authorization,
+                // not ordinary wallet startup rebroadcast.
+                bool protected_input=false;
+                for (const auto& in:wtx.tx->vin) {
+                    const auto* prev=GetWalletTx(in.prevout.hash);
+                    if (prev && in.prevout.n<prev->tx->vout.size() &&
+                        prev->tx->vout[in.prevout.n].scriptPubKey==*protected_script) {
+                        protected_input=true; break;
+                    }
+                }
+                if (protected_input || (!IsMine(*wtx.tx) && !IsFromMe(*wtx.tx))) continue;
+            }
+#endif
 
             // Attempt to rebroadcast all txes more than 5 minutes older than
             // the last block, or all txs if forcing.
@@ -3222,7 +3277,7 @@ bool CWallet::AttachChain(const std::shared_ptr<CWallet>& walletInstance, interf
         // No need to read and scan block if block was created before
         // our wallet birthday (as adjusted for block time variability)
         std::optional<int64_t> time_first_key = walletInstance->m_birth_time.load();
-        if (time_first_key) {
+        if (time_first_key && !walletInstance->IsWalletFlagSet(WALLET_FLAG_NUMONETA_PROTECTED_RECORD)) {
             FoundBlock found = FoundBlock().height(rescan_height);
             chain.findFirstBlockWithTimeAndHeight(*time_first_key - TIMESTAMP_WINDOW, rescan_height, found);
             if (!found.found) {
