@@ -81,12 +81,15 @@ std::optional<wallet::PublicPair> Unwrap(const Record& record,
     return wallet::recover_public(record.chain,record.commitment,wrap,record.encrypted);
 }
 }
+// Separate public activation hold: format recognition must never enable custody.
+static constexpr bool NUMONETA_PUBLIC_CUSTODY_APPROVED{false};
 bool CustodyAvailable(ChainstateManager& manager) noexcept
 {
     try {
         LOCK(cs_main);
         const auto* tip=manager.ActiveChainstate().m_chain.Tip();
-        return (::wallet::KNOWN_WALLET_FLAGS & ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) &&
+        return NUMONETA_PUBLIC_CUSTODY_APPROVED &&
+            (::wallet::KNOWN_WALLET_FLAGS & ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) &&
             tip && !manager.IsInitialBlockDownload() &&
             IsCandidateChain(Raw(manager.GetConsensus().hashGenesisBlock)) &&
             manager.GetConsensus().NumonetaShieldActive(tip->nHeight) &&
