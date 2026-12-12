@@ -115,3 +115,19 @@ namespace profundus::wallet_native {
     ChainstateManager& manager,::wallet::CWallet& owner,const CTransaction& transaction,
     const uint256& approved_tip,const tx::Digest& approved_digest,CAmount max_fee) noexcept;
 }
+
+namespace profundus::wallet_native {
+struct ProtectedBalance {
+    uint256 tip;
+    CAmount available_verified{}, confirmed_reserved{}, confirmed_coinbase_held{}, pending_incoming{};
+    std::size_t absent_or_unrelated{};
+};
+struct TrackedInventory {
+    ProtectedBalance balance;
+    size_t tracked_outputs{};
+    bool full_rescan_covered{false};
+    std::vector<std::pair<COutPoint,CAmount>> spendable;
+};
+[[nodiscard]] std::optional<TrackedInventory> InspectTracked(
+    ChainstateManager& manager,::wallet::CWallet& owner) noexcept;
+}
