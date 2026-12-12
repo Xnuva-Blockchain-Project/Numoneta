@@ -17,6 +17,7 @@ TRACEPOINT_SEMAPHORE(utxocache, uncache);
 std::optional<Coin> CCoinsView::GetCoin(const COutPoint& outpoint) const { return std::nullopt; }
 std::optional<Coin> CCoinsView::PeekCoin(const COutPoint& outpoint) const { return GetCoin(outpoint); }
 uint256 CCoinsView::GetBestBlock() const { return uint256(); }
+std::optional<numoneta::candidate::HybridRecord> CCoinsView::GetHybridAt(const uint256&) const { return {}; }
 std::vector<uint256> CCoinsView::GetHeadBlocks() const { return std::vector<uint256>(); }
 void CCoinsView::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashBlock)
 {
@@ -35,6 +36,7 @@ std::optional<Coin> CCoinsViewBacked::GetCoin(const COutPoint& outpoint) const {
 std::optional<Coin> CCoinsViewBacked::PeekCoin(const COutPoint& outpoint) const { return base->PeekCoin(outpoint); }
 bool CCoinsViewBacked::HaveCoin(const COutPoint &outpoint) const { return base->HaveCoin(outpoint); }
 uint256 CCoinsViewBacked::GetBestBlock() const { return base->GetBestBlock(); }
+std::optional<numoneta::candidate::HybridRecord> CCoinsViewBacked::GetHybridAt(const uint256& block) const { return base->GetHybridAt(block); }
 std::vector<uint256> CCoinsViewBacked::GetHeadBlocks() const { return base->GetHeadBlocks(); }
 void CCoinsViewBacked::SetBackend(CCoinsView &viewIn) { base = &viewIn; }
 void CCoinsViewBacked::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashBlock) { base->BatchWrite(cursor, hashBlock); }
@@ -57,7 +59,7 @@ CCoinsViewCache::CCoinsViewCache(CCoinsView* baseIn, bool deterministic) :
 }
 
 size_t CCoinsViewCache::DynamicMemoryUsage() const {
-    return memusage::DynamicUsage(cacheCoins) + cachedCoinsUsage;
+    return memusage::DynamicUsage(cacheCoins) + cachedCoinsUsage + memusage::DynamicUsage(m_hybrid_records);
 }
 
 std::optional<Coin> CCoinsViewCache::FetchCoinFromBase(const COutPoint& outpoint) const
@@ -213,12 +215,44 @@ uint256 CCoinsViewCache::GetBestBlock() const {
     return hashBlock;
 }
 
+std::optional<numoneta::candidate::HybridRecord> CCoinsViewCache::GetHybridAt(const uint256& block) const
+{
+    if (const auto it=m_hybrid_records.find(block); it!=m_hybrid_records.end()) return it->second;
+    return base->GetHybridAt(block);
+}
+bool CCoinsViewCache::StageHybrid(const numoneta::candidate::HybridRecord& record)
+{
+    if (!record.WellFormed()) return false;
+    const auto& id=record.history.block;
+    if (const auto existing=GetHybridAt(id)) return *existing==record;
+    if (record.history.height>numoneta::historical::TIP_HEIGHT) {
+        const auto parent=GetHybridAt(record.parent);
+        if (!parent || !record.Follows(*parent)) return false;
+    }
+    m_hybrid_records.emplace(id,record);
+    return true;
+}
+
 void CCoinsViewCache::SetBestBlock(const uint256 &hashBlockIn) {
     hashBlock = hashBlockIn;
 }
 
 void CCoinsViewCache::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& hashBlockIn)
 {
+    if (cursor.hybrid_records) {
+        for (const auto& [id,record]:*cursor.hybrid_records) {
+            const auto existing=GetHybridAt(id);
+            if (id!=record.history.block || !record.WellFormed() || (existing && *existing!=record))
+                throw std::logic_error("Conflicting Numoneta hybrid record");
+            if (record.history.height>numoneta::historical::TIP_HEIGHT) {
+                const auto it=cursor.hybrid_records->find(record.parent);
+                const auto parent=it==cursor.hybrid_records->end()?GetHybridAt(record.parent):std::optional{it->second};
+                if (!parent || !record.Follows(*parent))
+                    throw std::logic_error("Inconsistent Numoneta hybrid parent");
+            }
+        }
+        for (const auto& [id,record]:*cursor.hybrid_records) m_hybrid_records.emplace(id,record);
+    }
     for (auto it{cursor.Begin()}; it != cursor.End(); it = cursor.NextAndMaybeErase(*it)) {
         if (!it->second.IsDirty()) { // TODO a cursor can only contain dirty entries
             continue;
@@ -291,7 +325,9 @@ void CCoinsViewCache::BatchWrite(CoinsViewCacheCursor& cursor, const uint256& ha
 void CCoinsViewCache::Flush(bool reallocate_cache)
 {
     auto cursor{CoinsViewCacheCursor(m_dirty_count, m_sentinel, cacheCoins, /*will_erase=*/true)};
+    cursor.hybrid_records=&m_hybrid_records;
     base->BatchWrite(cursor, hashBlock);
+    m_hybrid_records.clear();
     Assume(m_dirty_count == 0);
     cacheCoins.clear();
     if (reallocate_cache) {
@@ -303,7 +339,9 @@ void CCoinsViewCache::Flush(bool reallocate_cache)
 void CCoinsViewCache::Sync()
 {
     auto cursor{CoinsViewCacheCursor(m_dirty_count, m_sentinel, cacheCoins, /*will_erase=*/false)};
+    cursor.hybrid_records=&m_hybrid_records;
     base->BatchWrite(cursor, hashBlock);
+    m_hybrid_records.clear();
     Assume(m_dirty_count == 0);
     if (m_sentinel.second.Next() != &m_sentinel) {
         /* BatchWrite must clear flags of all entries */
@@ -313,6 +351,7 @@ void CCoinsViewCache::Sync()
 
 void CCoinsViewCache::Reset() noexcept
 {
+    m_hybrid_records.clear();
     cacheCoins.clear();
     cachedCoinsUsage = 0;
     m_dirty_count = 0;
