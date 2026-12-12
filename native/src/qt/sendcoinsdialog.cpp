@@ -505,8 +505,12 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
         bool complete = false;
         // Fill without signing
         const auto err{model->wallet().fillPSBT(std::nullopt, /*sign=*/false, /*bip32derivs=*/true, /*n_signed=*/nullptr, psbtx, complete)};
-        assert(!complete);
-        assert(!err);
+        if (err || complete) {
+            Q_EMIT message(tr("Send Coins"), tr("Unable to prepare unsigned transaction."), CClientUIInterface::MSG_ERROR);
+            fNewRecipientAllowed = true;
+            m_current_transaction.reset();
+            return;
+        }
 
         // Copy PSBT to clipboard and offer to save
         presentPSBT(psbtx);
@@ -521,8 +525,12 @@ void SendCoinsDialog::sendButtonClicked([[maybe_unused]] bool checked)
             // Always fill without signing first. This prevents an external signer
             // from being called prematurely and is not expensive.
             const auto err{model->wallet().fillPSBT(std::nullopt, /*sign=*/false, /*bip32derivs=*/true, /*n_signed=*/nullptr, psbtx, complete)};
-            assert(!complete);
-            assert(!err);
+            if (err || complete) {
+                Q_EMIT message(tr("Send Coins"), tr("Unable to prepare transaction for external signing."), CClientUIInterface::MSG_ERROR);
+                fNewRecipientAllowed = true;
+                m_current_transaction.reset();
+                return;
+            }
             send_failure = !signWithExternalSigner(psbtx, mtx, complete);
             // Don't broadcast when user rejects it on the device or there's a failure:
             broadcast = complete && !send_failure;
