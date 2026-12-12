@@ -99,3 +99,19 @@ struct SpendPreview {
     const SpendPreview& approved,CAmount max_fee,tx::Bytes wrapping_key) noexcept;
 
 }
+
+namespace profundus::wallet_native {
+// Native entry points remain unavailable while CustodyAvailable is false.
+// All operations bind the active chain and return no result on refusal.
+[[nodiscard]] std::optional<wallet::PublicPair> GetProtectedRecord(
+    ChainstateManager& manager,::wallet::CWallet& owner,bool create) noexcept;
+[[nodiscard]] std::optional<CMutableTransaction> BuildProtectedPayment(
+    ChainstateManager& manager,::wallet::CWallet& owner,
+    const std::vector<COutPoint>& points,const CScript& destination,
+    CAmount amount,CAmount fee) noexcept;
+[[nodiscard]] std::optional<wallet_lab::SpendPreview> PreviewSpend(
+    ChainstateManager& manager,::wallet::CWallet& owner,const CTransaction& transaction) noexcept;
+[[nodiscard]] std::optional<CMutableTransaction> SignSpend(
+    ChainstateManager& manager,::wallet::CWallet& owner,const CTransaction& transaction,
+    const uint256& approved_tip,const tx::Digest& approved_digest,CAmount max_fee) noexcept;
+}
