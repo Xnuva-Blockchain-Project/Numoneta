@@ -7,9 +7,26 @@
 
 namespace numoneta::candidate {
 // Held full-proof composition interface. The host must authenticate scripts,
-// undo, witness commitments and cumulative Shield authorization before calling.
+// undo and cumulative Shield authorization before calling.
 // Work proof is supplied only by the native contextual RandomX verifier.
 // Do not expose this interface to RPC, peer messages or header-only admission.
+// Witness verification adapted from Uminta CheckFoundingWitness.
+// Do not accept a commitment merely because its output is present.
+inline bool CheckHybridWitness(const CBlock& block)
+{
+    if (block.vtx.empty() || !block.vtx[0] || !block.vtx[0]->IsCoinBase()) return false;
+    for (const auto& tx:block.vtx) if (!tx) return false;
+    const int index=GetWitnessCommitmentIndex(block);
+    if (index==NO_WITNESS_COMMITMENT)
+        return std::none_of(block.vtx.begin(),block.vtx.end(),[](const auto& tx){return tx->HasWitness();});
+    const auto& stack=block.vtx[0]->vin[0].scriptWitness.stack;
+    if (stack.size()!=1 || stack[0].size()!=32 || block.vtx[0]->vout[index].nValue!=0) return false;
+    auto root=BlockWitnessMerkleRoot(block);
+    CHash256().Write(root).Write(stack[0]).Finalize(root);
+    return std::equal(root.begin(),root.end(),block.vtx[0]->vout[index].scriptPubKey.begin()+6);
+}
+
+// Only the native proof verifier may supply verified work or authenticated undo.
 struct HybridAdmission {
     StakeAuthorization status{StakeAuthorization::LocalError};
     std::optional<HybridRecord> record;
@@ -50,7 +67,7 @@ inline HybridAdmission ComposeVerifiedHybrid(
             return invalid();
         for (const auto& tx:block.vtx) if (!tx) return invalid();
         bool mutated=false;
-        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated)
+        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated || !CheckHybridWitness(block))
             return invalid();
         const auto reward=ForwardReward(parent.nHeight+1,params);
         const auto recipient=DevelopmentScript(params);
