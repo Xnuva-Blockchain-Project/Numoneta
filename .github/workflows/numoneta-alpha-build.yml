@@ -260,18 +260,18 @@ jobs:
             qualification/numonetad --version | tee evidence/daemon-version.txt
             qualification/numoneta-cli --version | tee evidence/cli-version.txt
           fi
-          tar -czf qualification-$PLATFORM.tar.gz qualification
+          tar -czf numoneta-qualification-$PLATFORM.tar.gz qualification
       - name: Upload qualification output (public repository visibility applies)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: qualification-${{ matrix.platform }}
-          path: qualification-*.tar.gz
+          name: numoneta-qualification-${{ matrix.platform }}
+          path: numoneta-qualification-*.tar.gz
           if-no-files-found: error
           retention-days: 7
       - name: Upload engineering evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: evidence-${{ matrix.platform }}
+          name: numoneta-evidence-${{ matrix.platform }}
           path: evidence/
           retention-days: 14
