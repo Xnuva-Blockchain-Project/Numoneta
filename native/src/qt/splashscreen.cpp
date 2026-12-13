@@ -54,39 +54,22 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
 
-    // Temporary shared Uminta layout, without its coin-specific artwork.
-    // Coordinates are logical pixels, not device pixels.
-    const QPixmap mark(":/icons/bitcoin");
-    if (!mark.isNull()) {
-        painter.drawPixmap(QRect(432, 26, 96, 96), mark);
-    }
-    {
-        // Brand title rendered from the active build identity.
-        QFont titleFont = QApplication::font();
-        titleFont.setPixelSize(54);
-        titleFont.setBold(true);
-
-        painter.setFont(titleFont);
+    // Numoneta-specific Roman classical artwork. The lower panel is live UI.
+    const QPixmap artwork(":/icons/numoneta_splash");
+    if (!artwork.isNull()) {
+        painter.drawPixmap(QRect(0, 0, 960, 450), artwork);
+    } else {
         painter.setPen(QColor(232, 211, 179));
-
-        painter.drawText(
-            QRect(40, 120, 880, 100),
-            Qt::AlignCenter,
-            QStringLiteral("Numoneta (NUMT)"));
-
-        QFont projectFont = QApplication::font();
-        projectFont.setPixelSize(20);
-
-        painter.setFont(projectFont);
-
-        painter.drawText(
-            QRect(40, 230, 880, 50),
-            Qt::AlignCenter,
-            QStringLiteral("XNUVA Blockchain Project"));
+        QFont fallback = QApplication::font();
+        fallback.setPixelSize(54);
+        fallback.setBold(true);
+        painter.setFont(fallback);
+        painter.drawText(QRect(0, 0, 960, 450), Qt::AlignCenter,
+                         QStringLiteral("Numoneta (NUMT)"));
     }
 
     // Keep all runtime text dynamic.
-    const QRect statusPanel(18, 418, 405, 81);
+    const QRect statusPanel(0, 450, 960, 90);
 
     painter.fillRect(
         statusPanel,
@@ -100,7 +83,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     painter.setPen(Qt::white);
 
     painter.drawText(
-        QRect(30, 420, 386, 20),
+        QRect(24, 455, 700, 20),
         Qt::AlignLeft | Qt::AlignVCenter,
         QStringLiteral("Version ") + versionText);
 
@@ -116,7 +99,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
             : networkText;
 
     painter.drawText(
-        QRect(30, 440, 386, 17),
+        QRect(730, 455, 206, 20),
         Qt::AlignLeft | Qt::AlignVCenter,
         displayedNetwork);
 
@@ -239,7 +222,7 @@ void SplashScreen::paintEvent(QPaintEvent *event)
     painter.setPen(QColor(245, 234, 211));
 
     painter.drawText(
-        QRect(30, 458, 386, 43),
+        QRect(24, 478, 912, 60),
         Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap,
         curMessage);
 }
