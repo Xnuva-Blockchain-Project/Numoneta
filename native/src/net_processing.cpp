@@ -2637,8 +2637,8 @@ arith_uint256 PeerManagerImpl::GetAntiDoSWorkThreshold()
         const CBlockIndex *tip = m_chainman.ActiveChain().Tip();
         // Use a 144 block buffer, so that we'll accept headers that fork from
         // near our tip.
-        const CBlockIndex* work_tip = LastWorkIndex(tip);
-        if (work_tip) near_chaintip_work = tip->nChainWork - std::min<arith_uint256>(144*GetBlockProof(*work_tip), tip->nChainWork);
+        const CBlockIndex* work_tip = LastWorkIndex(tip, m_chainparams.GetConsensus());
+        if (work_tip) near_chaintip_work = tip->nChainWork - std::min<arith_uint256>(144*GetBitsProof(work_tip->nBits), tip->nChainWork);
     }
     return std::max(near_chaintip_work, m_chainman.MinimumChainWork());
 }
@@ -2956,7 +2956,7 @@ bool PeerManagerImpl::TryLowWorkHeadersSync(Peer& peer, CNode& pfrom, const CBlo
     }
 
     // Calculate the claimed total work on this chain.
-    arith_uint256 total_work = chain_start_header.nChainWork + CalculateClaimedHeadersWork(headers, chain_start_header.nHeight);
+    arith_uint256 total_work = chain_start_header.nChainWork + CalculateClaimedHeadersWork(headers, chain_start_header.nHeight, m_chainparams.GetConsensus());
 
     // Our dynamic anti-DoS threshold (minimum work required on a headers chain
     // before we'll store it)
@@ -4769,7 +4769,7 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
                 MaybeSendGetHeaders(pfrom, GetLocator(m_chainman.m_best_header), peer);
             }
             return;
-        } else if (prev_block->nChainWork + GetBlockProof(cmpctblock.header, int64_t{prev_block->nHeight} + 1) < GetAntiDoSWorkThreshold()) {
+        } else if (prev_block->nChainWork + GetBlockProof(cmpctblock.header, int64_t{prev_block->nHeight} + 1, m_chainparams.GetConsensus()) < GetAntiDoSWorkThreshold()) {
             // If we get a low-work header in a compact block, we can ignore it.
             LogDebug(BCLog::NET, "Ignoring low-work compact block from peer %d\n", pfrom.GetId());
             return;
@@ -5087,7 +5087,7 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
             mapBlockSource.emplace(hash, std::make_pair(pfrom.GetId(), true));
 
             // Check claimed work on this block against our anti-dos thresholds.
-            if (prev_block && prev_block->nChainWork + GetBlockProof(pblock->GetBlockHeader(), int64_t{prev_block->nHeight} + 1) >= GetAntiDoSWorkThreshold()) {
+            if (prev_block && prev_block->nChainWork + GetBlockProof(pblock->GetBlockHeader(), int64_t{prev_block->nHeight} + 1, m_chainparams.GetConsensus()) >= GetAntiDoSWorkThreshold()) {
                 min_pow_checked = true;
             }
         }

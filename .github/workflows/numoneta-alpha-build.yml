@@ -227,7 +227,7 @@ jobs:
           elif [[ "$PLATFORM" == macos-arm64 ]]; then
             extra+=("-DCMAKE_PREFIX_PATH=$(brew --prefix qt@6);$(brew --prefix boost);$CAPNP;$(brew --prefix libevent);$(brew --prefix sqlite);$(brew --prefix qrencode);$(brew --prefix zeromq)" -DENABLE_IPC=ON -DCMAKE_OSX_ARCHITECTURES=arm64 "-DCapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto")
           else
-            extra+=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 -DENABLE_IPC=ON "-DCapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto" "-DCMAKE_PREFIX_PATH=$CAPNP")
+            extra+=(-DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 -DBUILD_FUZZ_BINARY=ON -DENABLE_IPC=ON "-DCapnProto_DIR:PATH=$CAPNP/lib/cmake/CapnProto" "-DCMAKE_PREFIX_PATH=$CAPNP")
           fi
           cmake -S native -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DOPENSSL_ROOT_DIR="$SSL" -DOPENSSL_USE_STATIC_LIBS=TRUE \
@@ -250,6 +250,24 @@ jobs:
           cp build/CMakeCache.txt evidence/
           cmake --build build --parallel 2 --target src/qt/localisation/bitcoinqt/translations.cpp 2>&1 | tee evidence/localisation.log
           cmake --build build --parallel 2 --target bitcoin bitcoind bitcoin-cli bitcoin-qt bitcoin-wallet 2>&1 | tee evidence/build.log
+      - name: Execute targeted native consensus regressions (Ubuntu)
+        if: matrix.platform == 'ubuntu-x86_64'
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD | tee evidence/native-test-source.txt
+          cmake --build build --parallel 2 --target test_bitcoin 2>&1 | tee evidence/native-test-build.log
+          test -x build/bin/test_bitcoin
+          build/bin/test_bitcoin --run_test=chain_tests/numoneta_equivalent_work_time --log_level=all --report_level=detailed 2>&1 | tee evidence/native-proof-regression.log
+          for case in numoneta_stake_eligibility_persistence numoneta_stake_transfer_recovery numoneta_reward_fee_reconstruction numoneta_mining_reward_fees_first numoneta_mining_claim_accounting numoneta_cumulative_mining_issuance; do
+            build/bin/test_bitcoin --run_test="coins_tests/$case" --log_level=test_suite --report_level=detailed 2>&1 | tee "evidence/$case.log"
+          done
+          ninja -C build -t targets all > evidence/ninja-targets.txt
+          for source in headerssync p2p_headers_presync; do
+            target="$(awk -v suffix="/${source}.cpp.o:" 'index($1, "/fuzz/CMakeFiles/fuzz.dir/") && substr($1,length($1)-length(suffix)+1)==suffix {sub(/:$/,"",$1); print $1}' evidence/ninja-targets.txt)"
+            test -n "$target"
+            ninja -C build -j2 "$target" 2>&1 | tee "evidence/fuzz-$source-compile.log"
+          done
+          printf '%s\n' 'PASS: selected native regressions executed; both fuzz translation units compiled.' | tee evidence/native-test-result.txt
       - name: Collect qualification artifacts
         run: |
           set -euxo pipefail

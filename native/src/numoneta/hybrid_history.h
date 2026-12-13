@@ -61,7 +61,7 @@ inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     lane.last_bits=header.nBits;
     lane.last_block=next.block;
     if (!stake) {
-        const auto credit=GetBlockProof(header);
+        const auto credit=GetBitsProof(header.nBits);
         const auto total=parent.proven_work+credit;
         if (credit==0 || total<=parent.proven_work) return {};
         next.proven_work=total;
@@ -94,7 +94,8 @@ inline std::optional<int> CompareStoredHybrid(const CCoinsViewCache& view,
         const auto record=view.GetHybridAt(index.GetBlockHash());
         if (!record || !record->WellFormed() ||
             record->history.block!=index.GetBlockHash() ||
-            record->history.height!=index.nHeight) return {};
+            record->history.height!=index.nHeight ||
+            record->history.proven_work!=index.nChainWork) return {};
         if (index.nHeight>historical::TIP_HEIGHT) {
             if (!index.pprev || record->parent!=index.pprev->GetBlockHash()) return {};
             const auto prev=view.GetHybridAt(record->parent);

@@ -5,6 +5,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <chain.h>
+#include <chainparams.h>
+#include <validation.h>
 #include <numoneta/proof_type.h>
 #include <limits>
 #include <test/util/setup_common.h>
@@ -88,8 +90,14 @@ BOOST_AUTO_TEST_CASE(chain_test)
 // Forward stake tips must use the preceding actual work target instead.
 BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
 {
-    Consensus::Params params{};
-    params.nPowTargetSpacing = 120;
+    const auto inactive = CreateChainParams(*m_node.args, ChainType::MAIN)->GetConsensus();
+    BOOST_REQUIRE(inactive.numoneta_historical);
+    BOOST_REQUIRE(!inactive.numoneta_forward);
+    BOOST_CHECK_EQUAL(inactive.nPowTargetSpacing, 60);
+    BOOST_CHECK_EQUAL(inactive.numoneta_forward_spacing, 120);
+    auto params = inactive;
+    params.numoneta_forward = true; // isolated profile fixture, not network activation
+    const auto other = CreateChainParams(*m_node.args, ChainType::REGTEST)->GetConsensus();
     CBlockIndex historical, work, stake;
     historical.nHeight = 175168;
     historical.nVersion = 1;
@@ -109,10 +117,25 @@ BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
     CBlockHeader stake_header;
     stake_header.nVersion = stake.nVersion;
     stake_header.nBits = stake.nBits;
-    BOOST_CHECK(GetBlockProof(stake) == arith_uint256{});
-    BOOST_CHECK(GetBlockProof(stake_header, stake.nHeight) == arith_uint256{});
-    BOOST_CHECK(GetBlockProof(stake_header, historical.nHeight) == GetBitsProof(stake.nBits));
-    BOOST_CHECK(LastWorkIndex(&stake) == &work);
+    const auto raw = GetBitsProof(stake.nBits);
+    BOOST_CHECK(GetBlockProof(stake, params) == arith_uint256{});
+    BOOST_CHECK(GetBlockProof(stake_header, stake.nHeight, params) == arith_uint256{});
+    BOOST_CHECK(GetBlockProof(stake_header, historical.nHeight, params) == raw);
+    BOOST_CHECK(GetBlockProof(stake, inactive) == raw);
+    BOOST_CHECK(GetBlockProof(stake, other) == raw);
+    BOOST_CHECK(GetBlockProof(stake_header, stake.nHeight, inactive) == raw);
+    BOOST_CHECK(GetBlockProof(stake_header, stake.nHeight, other) == raw);
+    auto wrong_genesis = params;
+    wrong_genesis.hashGenesisBlock = other.hashGenesisBlock;
+    BOOST_CHECK(GetBlockProof(stake, wrong_genesis) == raw);
+    BOOST_CHECK(LastWorkIndex(&stake, params) == &work);
+    BOOST_CHECK(LastWorkIndex(&stake, inactive) == &stake);
+    const std::vector<CBlockHeader> headers{stake_header, stake_header};
+    BOOST_CHECK(CalculateClaimedHeadersWork(headers, historical.nHeight - 1, params) == raw);
+    BOOST_CHECK(CalculateClaimedHeadersWork(headers, historical.nHeight - 1, inactive) == raw + raw);
+    BOOST_CHECK(CalculateClaimedHeadersWork(headers, historical.nHeight - 1, other) == raw + raw);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, historical, params), 60);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, inactive), 60);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, params), 120);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params), 120);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(historical, stake, stake, params), -120);

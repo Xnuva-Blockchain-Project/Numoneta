@@ -301,27 +301,27 @@ protected:
 /** Compute how much work an nBits value corresponds to. */
 arith_uint256 GetBitsProof(uint32_t bits);
 
-/** Compute how much work a block index entry corresponds to. */
-bool IsForwardStake(int32_t version, int64_t height);
+/** Classify declared stake only in the enabled canonical NUMT profile. Not proof verification. */
+bool IsForwardStake(int32_t version, int64_t height, const Consensus::Params& params);
 
-inline arith_uint256 GetBlockProof(const CBlockIndex& block)
+/** Work-only arithmetic for legacy callers and fixtures; no proof classification. */
+inline arith_uint256 GetBlockProof(const CBlockIndex& block) { return GetBitsProof(block.nBits); }
+
+inline arith_uint256 GetBlockProof(const CBlockIndex& block, const Consensus::Params& params)
 {
-    return IsForwardStake(block.nVersion, block.nHeight) ? arith_uint256{} : GetBitsProof(block.nBits);
+    return IsForwardStake(block.nVersion, block.nHeight, params) ? arith_uint256{} : GetBitsProof(block.nBits);
 }
 
-inline const CBlockIndex* LastWorkIndex(const CBlockIndex* index)
+inline const CBlockIndex* LastWorkIndex(const CBlockIndex* index, const Consensus::Params& params)
 {
-    while (index && IsForwardStake(index->nVersion, index->nHeight)) index = index->pprev;
+    while (index && IsForwardStake(index->nVersion, index->nHeight, params)) index = index->pprev;
     return index;
 }
 
-/** Compute how much work a block header corresponds to. */
-inline arith_uint256 GetBlockProof(const CBlockHeader& header) { return GetBitsProof(header.nBits); }
-
-/** Height-aware claimed work. This is accounting, not proof validation. */
-inline arith_uint256 GetBlockProof(const CBlockHeader& header, int64_t height)
+/** Profile- and height-aware claimed work. This is accounting, not proof validation. */
+inline arith_uint256 GetBlockProof(const CBlockHeader& header, int64_t height, const Consensus::Params& params)
 {
-    return IsForwardStake(header.nVersion, height) ? arith_uint256{} : GetBitsProof(header.nBits);
+    return IsForwardStake(header.nVersion, height, params) ? arith_uint256{} : GetBitsProof(header.nBits);
 }
 
 /** Return the time it would take to redo the work difference between from and to, assuming the current hashrate corresponds to the difficulty at tip, in seconds. */

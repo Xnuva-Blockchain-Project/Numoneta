@@ -73,9 +73,12 @@ void CBlockIndex::BuildSkip()
         pskip = pprev->GetAncestor(xnuva::chain::GetSkipHeight(nHeight));
 }
 
-bool IsForwardStake(int32_t version, int64_t height)
+bool IsForwardStake(int32_t version, int64_t height, const Consensus::Params& params)
 {
-    return height > numoneta::historical::TIP_HEIGHT && numoneta::candidate::DeclaresStake(version);
+    static const uint256 genesis{"00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538"};
+    return params.numoneta_historical && params.numoneta_forward &&
+        params.hashGenesisBlock == genesis &&
+        height > numoneta::historical::TIP_HEIGHT && numoneta::candidate::DeclaresStake(version);
 }
 
 arith_uint256 GetBitsProof(uint32_t bits)
@@ -96,11 +99,16 @@ int64_t GetBlockProofEquivalentTime(const CBlockIndex& to, const CBlockIndex& fr
     // Reuse Uminta's proof-aware equivalent-time calculation. A stake
     // block must not be used as the work-rate denominator. Keep historical
     // Numoneta entries on the original work path.
-    const CBlockIndex* work_tip = LastWorkIndex(&tip);
-    if (!work_tip || GetBlockProof(*work_tip) == 0) {
+    const CBlockIndex* work_tip = LastWorkIndex(&tip, params);
+    if (!work_tip || GetBitsProof(work_tip->nBits) == 0) {
         return sign * std::numeric_limits<int64_t>::max();
     }
-    r = r * arith_uint256(params.nPowTargetSpacing) / GetBlockProof(*work_tip);
+    const bool forward_work = params.numoneta_historical && params.numoneta_forward &&
+        work_tip->nHeight > numoneta::historical::TIP_HEIGHT &&
+        params.hashGenesisBlock == uint256{"00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538"};
+    const int64_t spacing = forward_work ? params.numoneta_forward_spacing : params.nPowTargetSpacing;
+    if (spacing <= 0) return sign * std::numeric_limits<int64_t>::max();
+    r = r * arith_uint256(spacing) / GetBitsProof(work_tip->nBits);
     if (r.bits() > 63) {
         return sign * std::numeric_limits<int64_t>::max();
     }

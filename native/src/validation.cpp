@@ -2064,9 +2064,9 @@ void Chainstate::CheckForkWarningConditions()
     // As in Uminta, measure the warning threshold using the latest work
     // proof, not the target of a forward stake block.
     const CBlockIndex* tip = m_chain.Tip();
-    const CBlockIndex* work_tip = LastWorkIndex(tip);
+    const CBlockIndex* work_tip = LastWorkIndex(tip, m_chainman.GetConsensus());
     if (tip && work_tip && m_chainman.m_best_invalid &&
-        m_chainman.m_best_invalid->nChainWork > tip->nChainWork + (GetBlockProof(*work_tip) * 6)) {
+        m_chainman.m_best_invalid->nChainWork > tip->nChainWork + (GetBitsProof(work_tip->nBits) * 6)) {
         LogWarning("Found invalid chain more than 6 blocks longer than our best chain. This could be due to database corruption or consensus incompatibility with peers.");
         m_chainman.GetNotifications().warningSet(
             kernel::Warning::LARGE_WORK_INVALID_CHAIN,
@@ -4331,11 +4331,11 @@ bool IsBlockMutated(const CBlock& block, bool check_witness_root)
     return false;
 }
 
-arith_uint256 CalculateClaimedHeadersWork(std::span<const CBlockHeader> headers, int64_t parent_height)
+arith_uint256 CalculateClaimedHeadersWork(std::span<const CBlockHeader> headers, int64_t parent_height, const Consensus::Params& params)
 {
     arith_uint256 total_work{0};
     for (const CBlockHeader& header : headers) {
-        total_work += GetBlockProof(header, ++parent_height);
+        total_work += GetBlockProof(header, ++parent_height, params);
     }
     return total_work;
 }
