@@ -87,7 +87,7 @@ struct SpendPreview {
 [[nodiscard]] std::optional<SpendPreview> PreviewSpend(
     const CTransaction& unsigned_tx,const CCoinsViewCache& coins,
     const uint256& genesis,int spend_height,const tx::Digest& commitment,
-    validation::LabEncoding encoding) noexcept;
+    validation::LabEncoding encoding,bool allow_mature_forward_coinbase=false) noexcept;
 // Recompute from the current authenticated view. Never return a partially
 // signed transaction; keep the caller's unsigned transaction unchanged.
 // Approval covers all inputs/outputs, amounts, scripts, sequences, locktime,

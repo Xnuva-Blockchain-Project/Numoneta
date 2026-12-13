@@ -765,6 +765,18 @@ public:
         return GetPruneHeight(chainman().m_blockman, chainman().ActiveChain());
     }
     bool isReadyToBroadcast() override { return !chainman().m_blockman.LoadingBlocks() && !isInitialBlockDownload(); }
+    bool isNumonetaShieldRelayReady() override
+    {
+#ifdef NUMONETA_NATIVE_SHIELD
+        TRY_LOCK(cs_main, lock);
+        if (!lock || !isReadyToBroadcast()) return false;
+        const auto* tip=chainman().ActiveChain().Tip();
+        return tip && chainman().GetConsensus().NumonetaShieldActive(tip->nHeight) &&
+            (GetBlockScriptFlags(*tip,chainman()) & SCRIPT_VERIFY_WITNESS);
+#else
+        return false;
+#endif
+    }
     bool isInitialBlockDownload() override
     {
         return chainman().IsInitialBlockDownload();

@@ -244,7 +244,7 @@ std::optional<std::vector<std::uint8_t>> Sign(::wallet::DatabaseBatch& batch,
 std::optional<SpendPreview> PreviewSpend(
     const CTransaction& transaction,const CCoinsViewCache& coins,
     const uint256& genesis,int spend_height,const tx::Digest& commitment,
-    validation::LabEncoding encoding) noexcept {
+    validation::LabEncoding encoding,bool allow_mature_forward_coinbase) noexcept {
     try {
         if(genesis.IsNull() || spend_height<=0 || !validation::known_encoding(encoding) ||
            transaction.IsCoinBase() || transaction.vin.empty() || transaction.vout.empty() ||
@@ -260,7 +260,9 @@ std::optional<SpendPreview> PreviewSpend(
         for(const auto& input:transaction.vin) {
             if(!input.scriptSig.empty() || !input.scriptWitness.IsNull()) return std::nullopt;
             const auto coin=coins.GetCoin(input.prevout);
-            if(!coin || coin->IsSpent() || coin->IsCoinBase() ||
+            if(!coin || coin->IsSpent() ||
+               (coin->IsCoinBase() && (!allow_mature_forward_coinbase ||
+                   !numoneta::CoinbaseMature(true,coin->nHeight,spend_height))) ||
                coin->nHeight>=static_cast<unsigned>(spend_height) ||
                !MoneyRange(coin->out.nValue)) return std::nullopt;
             const auto& script=coin->out.scriptPubKey;
@@ -270,7 +272,7 @@ std::optional<SpendPreview> PreviewSpend(
             previous.push_back(coin->out);
         }
         CAmount fee{};
-        if(!Consensus::CheckTxInputs(transaction,state,coins,spend_height,fee)) return std::nullopt;
+        if(!Consensus::CheckTxInputs(transaction,state,coins,spend_height,fee,MAX_MONEY,allow_mature_forward_coinbase)) return std::nullopt;
         std::vector<tx::Prevout> inputs;
         std::vector<tx::Output> outputs;
         inputs.reserve(transaction.vin.size());
@@ -338,8 +340,8 @@ std::optional<CMutableTransaction> SignApprovedSpend(
 namespace profundus::wallet_native {
 namespace {
 // Caller holds cs_main and a successfully acquired wallet lock. Use
-// the existing preview implementation. All coinbase spending remains held
-// until Numoneta-specific maturity and eligibility are qualified.
+// the existing preview implementation with native origin-based coinbase
+// maturity. Laboratory callers retain their original no-coinbase default.
 std::optional<wallet_lab::SpendPreview> NativePreview(ChainstateManager& manager,
     ::wallet::CWallet& owner,const CTransaction& transaction,const Record& record)
 {
@@ -361,7 +363,7 @@ std::optional<wallet_lab::SpendPreview> NativePreview(ChainstateManager& manager
     }
     const auto preview=wallet_lab::PreviewSpend(transaction,cs.CoinsTip(),
         manager.GetConsensus().hashGenesisBlock,tip->nHeight+1,record.commitment,
-        validation::LabEncoding::regtest_v2);
+        validation::LabEncoding::regtest_v2,true);
     if(!preview) return {};
     const auto locks=CalculateLockPointsAtTip(tip,cs.CoinsTip(),transaction);
     if(!locks || !CheckSequenceLocksAtTip(tip,*locks)) return {};
@@ -516,7 +518,7 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
             const auto coin=cs.CoinsTip().GetCoin(point);
             if(coin && !coin->IsSpent() && coin->out.scriptPubKey==script) {
                 auto* bucket=&snapshot.available_verified;
-                if(coin->IsCoinBase())
+                if(coin->IsCoinBase() && !numoneta::CoinbaseMature(true,coin->nHeight,int64_t{tip->nHeight}+1))
                     bucket=&snapshot.confirmed_coinbase_held;
                 else if(reserved || owner.IsLockedCoin(point)) bucket=&snapshot.confirmed_reserved;
                 if(!add(*bucket,coin->out.nValue)) return {};
@@ -607,7 +609,7 @@ std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wall
                 const auto coin=cs.CoinsTip().GetCoin(point);
                 if(coin && !coin->IsSpent() && coin->out.scriptPubKey==*script) {
                     points.push_back(point);
-                    if (!coin->IsCoinBase() &&
+                    if ((!coin->IsCoinBase() || numoneta::CoinbaseMature(true,coin->nHeight,int64_t{tip->nHeight}+1)) &&
                         !owner.IsLockedCoin(point) && !pool->GetConflictTx(point) &&
                         MoneyRange(coin->out.nValue) && coin->out.nValue>0)
                         spendable.emplace_back(point,coin->out.nValue);

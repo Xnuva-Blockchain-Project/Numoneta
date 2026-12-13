@@ -3,6 +3,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <algorithm>
+#include <chainparams.h>
 #include <common/args.h>
 #include <common/messages.h>
 #include <common/system.h>
@@ -1395,6 +1396,12 @@ static util::Result<CreatedTransactionResult> CreateTransactionInternal(
         return util::Error{error};
     }
 
+    // Refuse inactive reserved outputs even when returning an unsigned PSBT.
+    if (Params().GetConsensus().numoneta_historical &&
+        std::any_of(txNew.vout.begin(),txNew.vout.end(),[](const auto& out){
+            const auto& s=out.scriptPubKey; return s.size()==34 && s[0]==OP_2 && s[1]==32;
+        }) && (!wallet.HaveChain() || !wallet.chain().isNumonetaShieldRelayReady()))
+        return util::Error{Untranslated("Numoneta Shield unavailable; transaction not created")};
     if (sign && !wallet.SignTransaction(txNew)) {
         return util::Error{_("Signing transaction failed")};
     }

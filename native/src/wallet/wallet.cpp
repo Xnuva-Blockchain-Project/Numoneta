@@ -2226,6 +2226,12 @@ bool CWallet::SignTransaction(CMutableTransaction& tx) const
 
 bool CWallet::SignTransaction(CMutableTransaction& tx, const std::map<COutPoint, Coin>& coins, int sighash, std::map<int, bilingual_str>& input_errors) const
 {
+    if (Params().GetConsensus().numoneta_historical) {
+        const auto reserved=[](const CScript& s) { return s.size()==34 && s[0]==OP_2 && s[1]==32; };
+        const bool shield_output=std::any_of(tx.vout.begin(),tx.vout.end(),[&](const auto& out){return reserved(out.scriptPubKey);});
+        const bool shield_input=std::any_of(coins.begin(),coins.end(),[&](const auto& entry){return !entry.second.IsSpent() && reserved(entry.second.out.scriptPubKey);});
+        if ((shield_output || shield_input) && (!HaveChain() || !chain().isNumonetaShieldRelayReady())) return false;
+    }
     // Try to sign with all ScriptPubKeyMans
     for (ScriptPubKeyMan* spk_man : GetAllScriptPubKeyMans()) {
         // spk_man->SignTransaction will return true if the transaction is complete,
@@ -2370,6 +2376,17 @@ OutputType CWallet::TransactionChangeType(const std::optional<OutputType>& chang
 void CWallet::CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm)
 {
     LOCK(cs_wallet);
+    if (Params().GetConsensus().numoneta_historical) {
+        const auto reserved=[](const CScript& s) { return s.size()==34 && s[0]==OP_2 && s[1]==32; };
+        bool shield=std::any_of(tx->vout.begin(),tx->vout.end(),[&](const auto& out){return reserved(out.scriptPubKey);});
+        for (const auto& in:tx->vin) {
+            const auto it=mapWallet.find(in.prevout.hash);
+            if (it!=mapWallet.end() && in.prevout.n<it->second.tx->vout.size())
+                shield|=reserved(it->second.tx->vout[in.prevout.n].scriptPubKey);
+        }
+        if (shield && (!HaveChain() || !chain().isNumonetaShieldRelayReady()))
+            throw std::runtime_error("Numoneta Shield unavailable; transaction not committed");
+    }
     WalletLogPrintf("CommitTransaction:\n%s\n", util::RemoveSuffixView(tx->ToString(), "\n"));
 
     // Add tx to wallet, because if it has change it's also ours,

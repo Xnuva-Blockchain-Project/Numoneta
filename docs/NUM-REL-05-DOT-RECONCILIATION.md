@@ -1,0 +1,26 @@
+# NUM-REL-05 — Reconciliation of Dot's independent native integration review
+
+Review basis: NUM-REL-03, 13 December 2026, audited head ecaf4b032e1c0a6d2c3723b204014cab60049d59.
+Donor basis: Uminta 5ecd577a883e79e3a6e3755f67e96973e1a85446.
+Branch: development/christmas-alpha-20261211.
+This is lead-engineering source reconciliation, NOT independent sign-off or a qualification pass.
+
+| Finding | Disposition at this checkpoint |
+|---|---|
+| Historical PoW and serialization | Retain accepted historical replay through 175168 and zero bit-26 collision evidence; no replay rerun. |
+| Forward proof scope | Profile/genesis/height gated; separate raw compact-work arithmetic; focused regression source updated. Execution pending. |
+| Index/reload and block reads | 38627c7 uses stake-aware indexed signature checks, parent/undo evidence and forward metadata reconstruction rather than marker-only bypass. Full restart/reorg evidence pending; pruning compatibility not established. |
+| Header relay/compact/full thresholds | 38627c7 uses authenticated full-block admission with bounded sequential fallback and no header-only forward promotion. Peer sync and competing branch execution pending. |
+| Equivalent time and target | Historical 60s; configured bootstrap 120s and selected work-lane 194s after first stake; work ASERT anchor moves to last work at transition; work counter excludes stake. Target and cadence regressions pending. |
+| Interface/fuzz callers | Earlier source corrections retained. Compile/execution evidence pending at exact combined head. |
+| Authenticated connection and selection | d635885 native connection plus 38627c7 pre-admission, deterministic ordering, stored-record comparison and bounded disposable branch reconstruction. Execution pending. |
+| Undo/restart/reorg | Retain atomic chainstate records and shared eligibility reconstruction, added indexed proof check; interruption and divergent branch tests pending. |
+| Wallet and producers | Native maturity integrated; protected preview/inventory now uses the same origin-based rule; pre-sign/pre-persist output/input readiness checks added. Complete normal runtime, staking producer lifecycle, desktop controls and operational acceptance remain open. |
+| Shield | Retain matched provider/codec and existing native adapters. Forward/custody holds remain in force. Historical reserved-output compatibility and activation/custody evidence pending. |
+| HRR | Deterministic allocation and shared preview retained. Native authenticated entitlement admission, durable overlap denial, exact credit and rollback remain open. No live claim or reserve minting. |
+| Parameters | Preserve approved monetary caps, six-phase schedule, proof allocations, maturity, target timings, Shield height/budget and ports. No reopened policy decisions. Owner-controlled development recipient script still absent; do not fabricate it. |
+| Release evidence | No claim of qualification at this checkpoint. Execute focused native Linux tests and compile affected fuzz targets at the completed exact candidate, then operational evidence and matching final distribution on all three platforms. |
+
+Build automation: 493b163 removed push-triggered cross-platform builds; use explicit targeted dispatch and one final three-platform matrix only. No new build started by this reconciliation.
+
+Overall: NO-GO to publish until remaining implementation and targeted evidence are complete and Dot has independently reviewed the exact candidate. No changes to live nodes, existing wallets, main or release tags.

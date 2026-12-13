@@ -282,6 +282,8 @@ public:
 
     //! Check if the node is ready to broadcast transactions.
     virtual bool isReadyToBroadcast() = 0;
+    // Reserved NUMT witness scripts require a synchronized, active Shield profile.
+    virtual bool isNumonetaShieldRelayReady() { return false; }
 
     //! Check if in IBD.
     virtual bool isInitialBlockDownload() = 0;

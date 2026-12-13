@@ -1095,7 +1095,7 @@ static RPCHelpMan signprotectedspend()
 static RPCHelpMan getprotectedwallet()
 {
     return RPCHelpMan{"getprotectedwallet",
-        "Return verified protected wallet inventory, separately from ordinary balances. Coinbase spending remains held.",
+        "Return verified protected wallet inventory, separately from ordinary balances. Immature coinbase outputs remain held; mature outputs follow native maturity.",
         {},
         RPCResult{RPCResult::Type::OBJ,"","Protected inventory",{
             {RPCResult::Type::STR_HEX,"tip","Active tip"},
