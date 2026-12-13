@@ -4,3 +4,4 @@
 #include <numoneta/stake_validation.h>
 #include <numoneta/hybrid_history.h>
 #include <numoneta/hybrid_record.h>
+#include <numoneta/hybrid_admission.h>
