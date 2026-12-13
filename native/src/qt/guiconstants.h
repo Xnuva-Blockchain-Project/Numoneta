@@ -48,11 +48,11 @@ static const int TOOLTIP_WRAP_THRESHOLD = 80;
 
 #define QAPP_ORG_NAME "Xnuva"
 #define QAPP_ORG_DOMAIN "europazeus.org"
-#define QAPP_APP_NAME_DEFAULT "Xnuva-Qt"
-#define QAPP_APP_NAME_TESTNET "Xnuva-Qt-testnet"
-#define QAPP_APP_NAME_TESTNET4 "Xnuva-Qt-testnet4"
-#define QAPP_APP_NAME_SIGNET "Xnuva-Qt-signet"
-#define QAPP_APP_NAME_REGTEST "Xnuva-Qt-regtest"
+#define QAPP_APP_NAME_DEFAULT "Numoneta-Qt"
+#define QAPP_APP_NAME_TESTNET "Numoneta-Qt-testnet"
+#define QAPP_APP_NAME_TESTNET4 "Numoneta-Qt-testnet4"
+#define QAPP_APP_NAME_SIGNET "Numoneta-Qt-signet"
+#define QAPP_APP_NAME_REGTEST "Numoneta-Qt-regtest"
 
 /* One gigabyte (GB) in bytes */
 static constexpr uint64_t GB_BYTES{1000000000};
