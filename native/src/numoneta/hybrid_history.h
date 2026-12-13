@@ -4,6 +4,8 @@
 #include <numoneta/hybrid_history_types.h>
 #include <numoneta/hybrid_record.h>
 #include <numoneta/stake_framing.h>
+#include <numoneta/stake_accounting.h>
+#include <consensus/merkle.h>
 #include <limits>
 
 namespace numoneta::candidate {
@@ -69,6 +71,59 @@ inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     }
     next.modifier=NextStakeModifier(kernel?kernel->hash.ToUint256():next.block,parent.modifier);
     return next;
+}
+
+// Reconstruct output provenance from an already authenticated transition and
+// its native undo. This is NOT admission of an unverified block, nor is a
+// matching record alone proof of a detached signature. The caller must retain
+// the native indexed-block authentication gate.
+inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibility(
+    const CBlock& block, const CBlockUndo& undo, const HybridRecord& previous,
+    const HybridRecord& current, const OrdinaryReward& reward, const CScript& recipient)
+{
+    if (!current.Follows(previous) || current.history.block != block.GetHash() ||
+        block.hashPrevBlock != previous.history.block || block.vtx.empty() ||
+        undo.vtxundo.size() != block.vtx.size() - 1) return {};
+    for (const auto& tx : block.vtx) if (!tx) return {};
+    if (!block.vtx[0]->IsCoinBase()) return {};
+    bool mutated = false;
+    if (BlockMerkleRoot(block, &mutated) != block.hashMerkleRoot || mutated) return {};
+    const bool stake = DeclaresStake(block.nVersion);
+    const auto fees = FeesFromUndo(block, undo, stake ? 2 : 1);
+    if (!fees) return {};
+    std::optional<COutPoint> kernel;
+    std::vector<std::vector<CAmount>> result(block.vtx.size());
+    CAmount issued = 0;
+    if (stake) {
+        if (block.vtx.size() < 2 || block.stake_signature.empty() ||
+            block.stake_signature.size() > PROTECTED_STAKE_WITNESS_BYTES ||
+            block.vtx[1]->vin.size() != 1 || undo.vtxundo[0].vprevout.size() != 1) return {};
+        for (const auto& out : block.vtx[0]->vout) if (out.nValue != 0) return {};
+        const auto claim = AccountStakeClaim(*block.vtx[1], undo.vtxundo[0].vprevout[0],
+            reward, recipient, previous.history.ordinary_issued, *fees);
+        if (!claim) return {};
+        kernel = block.vtx[1]->vin[0].prevout;
+        issued = claim->ordinary_issued;
+        result[0].assign(block.vtx[0]->vout.size(), 0);
+        result[1] = claim->eligibility;
+    } else {
+        if (!block.stake_signature.empty()) return {};
+        const auto claim = AccountMiningClaim(*block.vtx[0], reward, recipient, *fees);
+        const auto eligibility = MiningRewardEligibility(*block.vtx[0], reward, recipient, *fees);
+        if (!claim || !eligibility) return {};
+        const auto total = AccumulateMiningIssuance(previous.history.ordinary_issued, *claim, reward);
+        if (!total) return {};
+        issued = *total;
+        result[0] = *eligibility;
+    }
+    for (size_t i = stake ? 2 : 1; i < block.vtx.size(); ++i) {
+        const auto eligibility = TransferEligibility(*block.vtx[i], undo.vtxundo[i-1].vprevout);
+        if (!eligibility) return {};
+        result[i] = *eligibility;
+    }
+    const auto reconstructed = AdvanceVerifiedHistory(previous.history, block, block.nBits, kernel, issued);
+    if (!reconstructed || *reconstructed != current.history) return {};
+    return result;
 }
 
 // Uminta's deterministic ordering, for independently authenticated records

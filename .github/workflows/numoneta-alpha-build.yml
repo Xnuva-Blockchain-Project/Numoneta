@@ -258,7 +258,7 @@ jobs:
           cmake --build build --parallel 2 --target test_bitcoin 2>&1 | tee evidence/native-test-build.log
           test -x build/bin/test_bitcoin
           build/bin/test_bitcoin --run_test=chain_tests/numoneta_equivalent_work_time --log_level=all --report_level=detailed 2>&1 | tee evidence/native-proof-regression.log
-          for case in numoneta_stake_eligibility_persistence numoneta_stake_transfer_recovery numoneta_reward_fee_reconstruction numoneta_mining_reward_fees_first numoneta_mining_claim_accounting numoneta_cumulative_mining_issuance; do
+          for case in numoneta_hybrid_recovery_accounting numoneta_stake_eligibility_persistence numoneta_stake_transfer_recovery numoneta_reward_fee_reconstruction numoneta_mining_reward_fees_first numoneta_mining_claim_accounting numoneta_cumulative_mining_issuance; do
             build/bin/test_bitcoin --run_test="coins_tests/$case" --log_level=test_suite --report_level=detailed 2>&1 | tee "evidence/$case.log"
           done
           ninja -C build -t targets all > evidence/ninja-targets.txt

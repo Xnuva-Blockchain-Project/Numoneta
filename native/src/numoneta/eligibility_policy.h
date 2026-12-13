@@ -41,12 +41,16 @@ inline std::optional<std::vector<CAmount>> TransferEligibility(
 // Reconstruct fees from authenticated block undo, including intra-block spends.
 // The same calculation is used during connection and interrupted flush recovery.
 // It deliberately makes no decision about the attribution of a partial coinbase claim.
-inline std::optional<CAmount> FeesFromUndo(const CBlock& block, const CBlockUndo& undo)
+inline std::optional<CAmount> FeesFromUndo(const CBlock& block, const CBlockUndo& undo,
+    size_t first_ordinary = 1)
 {
-    if (block.vtx.empty() || !block.vtx[0]->IsCoinBase() ||
-        undo.vtxundo.size() != block.vtx.size() - 1) return std::nullopt;
+    if (block.vtx.empty() || !block.vtx[0] || !block.vtx[0]->IsCoinBase() ||
+        undo.vtxundo.size() != block.vtx.size() - 1 ||
+        first_ordinary < 1 || first_ordinary > 2 ||
+        first_ordinary > block.vtx.size()) return std::nullopt;
     CAmount fees{0};
-    for (size_t i = 1; i < block.vtx.size(); ++i) {
+    for (size_t i = first_ordinary; i < block.vtx.size(); ++i) {
+        if (!block.vtx[i]) return std::nullopt;
         const auto& tx = *block.vtx[i];
         const auto& spent = undo.vtxundo[i - 1].vprevout;
         if (tx.IsCoinBase() || spent.size() != tx.vin.size()) return std::nullopt;

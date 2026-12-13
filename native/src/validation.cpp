@@ -2341,6 +2341,25 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
         return DISCONNECT_FAILED;
     }
 
+    // Derive the exact provenance from authenticated undo before mutating it.
+    // Historical disconnection retains its original path.
+    std::optional<std::vector<std::vector<CAmount>>> expected_eligibility;
+    const auto& rollback_params = m_chainman.GetConsensus();
+    if (rollback_params.numoneta_historical && rollback_params.numoneta_forward &&
+        pindex->nHeight > numoneta::historical::TIP_HEIGHT) {
+        if (!pindex->pprev) return DISCONNECT_FAILED;
+        const auto previous = view.GetHybridAt(pindex->pprev->GetBlockHash());
+        const auto current = view.GetHybridAt(pindex->GetBlockHash());
+        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, rollback_params);
+        const auto recipient = numoneta::candidate::DevelopmentScript(rollback_params);
+        if (!previous || !current || !reward || !recipient ||
+            previous->history.proven_work != pindex->pprev->nChainWork ||
+            current->history.proven_work != pindex->nChainWork) return DISCONNECT_FAILED;
+        expected_eligibility = numoneta::candidate::ReconstructHybridEligibility(
+            block, blockUndo, *previous, *current, *reward, *recipient);
+        if (!expected_eligibility) return DISCONNECT_FAILED;
+    }
+
     // Xnuva has no historical duplicate-coinbase exception blocks.
     // BIP30 semantics are enforced for every block.
     constexpr bool fEnforceBIP30 = true;
@@ -2359,7 +2378,8 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
                 COutPoint out(hash, o);
                 Coin coin;
                 bool is_spent = view.SpendCoin(out, &coin);
-                if (!is_spent || tx.vout[o] != coin.out || pindex->nHeight != coin.nHeight || is_coinbase != coin.fCoinBase) {
+                if (!is_spent || tx.vout[o] != coin.out || pindex->nHeight != coin.nHeight || is_coinbase != coin.fCoinBase ||
+                    (expected_eligibility && coin.stake_eligible != (*expected_eligibility)[i][o])) {
                     if (!is_bip30_exception) {
                         fClean = false; // transaction output mismatch
                     }
@@ -5220,56 +5240,35 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
         LogError("Numoneta: missing or inconsistent undo during forward recovery\n");
         return false;
     }
-    std::optional<std::vector<CAmount>> reward_eligibility;
+    std::optional<std::vector<std::vector<CAmount>>> expected_eligibility;
     if (forward) {
-        // Recovery must not manufacture proof history from partially applied
-        // coins. The record was persisted before the interrupted UTXO batch.
-        if (!pindex->pprev || numoneta::candidate::DeclaresStake(block.nVersion))
-            return false; // native stake recovery is not yet active
-        const auto previous=inputs.GetHybridAt(pindex->pprev->GetBlockHash());
-        const auto current=inputs.GetHybridAt(pindex->GetBlockHash());
-        if (!previous || !current || !current->Follows(*previous) ||
-            current->history.height!=pindex->nHeight ||
-            current->history.work.last_block!=pindex->GetBlockHash() ||
-            current->history.work.last_bits!=block.nBits ||
-            current->history.work.last_time!=block.nTime) {
-            LogError("Numoneta: missing authenticated work history during recovery\n");
-            return false;
-        }
-        const auto fees = numoneta::candidate::FeesFromUndo(block, undo);
+        // The indexed-block read above must authenticate the proof. Native
+        // recovery cannot manufacture a record from partially applied coins.
+        if (!pindex->pprev) return false;
+        const auto previous = inputs.GetHybridAt(pindex->pprev->GetBlockHash());
+        const auto current = inputs.GetHybridAt(pindex->GetBlockHash());
         const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, params);
         const auto recipient = numoneta::candidate::DevelopmentScript(params);
-        if (fees && reward && recipient) {
-            const auto claim=numoneta::candidate::AccountMiningClaim(*block.vtx[0],*reward,*recipient,*fees);
-            if (!claim) return false;
-            const auto issued=numoneta::candidate::AccumulateMiningIssuance(
-                previous->history.ordinary_issued,*claim,*reward);
-            if (!issued || *issued!=current->history.ordinary_issued) return false;
-            const auto reconstructed=numoneta::candidate::AdvanceVerifiedHistory(
-                previous->history,block,block.nBits,std::nullopt,*issued);
-            if (!reconstructed || *reconstructed!=current->history) return false;
-            reward_eligibility = numoneta::candidate::MiningRewardEligibility(
-                *block.vtx[0], *reward, *recipient, *fees);
+        if (!previous || !current || !reward || !recipient ||
+            previous->history.proven_work != pindex->pprev->nChainWork ||
+            current->history.proven_work != pindex->nChainWork) {
+            LogError("Numoneta: missing authenticated history during recovery\n");
+            return false;
         }
-        if (!reward_eligibility) {
-            LogError("Numoneta: cannot reconstruct reward provenance during recovery\n");
+        expected_eligibility = numoneta::candidate::ReconstructHybridEligibility(
+            block, undo, *previous, *current, *reward, *recipient);
+        if (!expected_eligibility) {
+            LogError("Numoneta: cannot reconstruct hybrid provenance during recovery\n");
             return false;
         }
     }
     for (size_t i = 0; i < block.vtx.size(); ++i) {
         const auto& tx = block.vtx[i];
-        if (forward && i > 0) {
-            if (!ReplayCoinsWithEligibility(*tx, inputs, undo.vtxundo[i-1], pindex->nHeight)) {
-                LogError("Numoneta: cannot reconstruct transfer provenance during recovery\n");
-                return false;
-            }
-            continue;
-        }
         if (!tx->IsCoinBase()) {
-            for (const CTxIn &txin : tx->vin) inputs.SpendCoin(txin.prevout);
+            for (const CTxIn& txin : tx->vin) inputs.SpendCoin(txin.prevout);
         }
-        if (forward && i == 0) {
-            AddCoins(inputs, *tx, pindex->nHeight, true, *reward_eligibility);
+        if (expected_eligibility) {
+            AddCoins(inputs, *tx, pindex->nHeight, true, (*expected_eligibility)[i]);
         } else {
             AddCoins(inputs, *tx, pindex->nHeight, true);
         }

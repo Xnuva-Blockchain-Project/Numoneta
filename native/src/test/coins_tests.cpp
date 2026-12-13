@@ -6,6 +6,8 @@
 #include <clientversion.h>
 #include <coins.h>
 #include <numoneta/eligibility_policy.h>
+#include <numoneta/hybrid_history.h>
+#include <consensus/merkle.h>
 #include <streams.h>
 #include <test/util/common.h>
 #include <test/util/poolresourcetester.h>
@@ -694,6 +696,88 @@ BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
     recovered.vtxundo[0].vprevout.clear();
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_hybrid_recovery_accounting)
+{
+    using namespace numoneta::candidate;
+    constexpr int h = numoneta::historical::TIP_HEIGHT;
+    const CScript principal_script = CScript{} << OP_TRUE;
+    const CScript dev = CScript{} << OP_FALSE << OP_DROP << OP_TRUE;
+    const CScript marker = CScript{} << OP_RETURN;
+    HybridHistory anchor;
+    anchor.block = uint256{numoneta::historical::TIP};
+    anchor.work_anchor = anchor.block;
+    anchor.modifier = uint256{7};
+    anchor.height = h;
+    anchor.proven_work = arith_uint256{100};
+    anchor.ordinary_issued = numoneta::profundus::HISTORICAL;
+    HybridRecord previous{1, uint256{}, anchor};
+    BOOST_REQUIRE(previous.WellFormed());
+
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vout = {CTxOut{95, principal_script}, CTxOut{5, dev}};
+    CBlock work;
+    work.nVersion = 1;
+    work.nBits = 0x1f07ffff;
+    work.nTime = 1000;
+    work.hashPrevBlock = anchor.block;
+    work.vtx = {MakeTransactionRef(cb)};
+    work.hashMerkleRoot = BlockMerkleRoot(work);
+    const auto work_reward = OrdinarySubsidy(h+1, anchor.ordinary_issued, 100);
+    BOOST_REQUIRE(work_reward);
+    const auto work_history = AdvanceVerifiedHistory(anchor, work, work.nBits, std::nullopt,
+        anchor.ordinary_issued+100);
+    BOOST_REQUIRE(work_history);
+    HybridRecord work_record{1, anchor.block, *work_history};
+    BOOST_REQUIRE(work_record.Follows(previous));
+    CBlockUndo work_undo;
+    const auto work_outputs = ReconstructHybridEligibility(work, work_undo, previous, work_record, *work_reward, dev);
+    BOOST_REQUIRE(work_outputs);
+    BOOST_CHECK_EQUAL((*work_outputs)[0][0], 95);
+    BOOST_CHECK_EQUAL((*work_outputs)[0][1], 0);
+
+    CMutableTransaction stake_cb;
+    stake_cb.vin.resize(1);
+    stake_cb.vout = {CTxOut{0, marker}};
+    const COutPoint point{work.vtx[0]->GetHash(), 0};
+    CMutableTransaction stake_tx;
+    stake_tx.vin.emplace_back(point);
+    stake_tx.vout = {CTxOut{0, marker}, CTxOut{95, principal_script},
+        CTxOut{95, principal_script}, CTxOut{5, dev}};
+    CBlock stake;
+    stake.nVersion = static_cast<int32_t>(STAKE_VERSION_BIT);
+    stake.nBits = 0x1f07ffff;
+    stake.nTime = 1120;
+    stake.hashPrevBlock = work.GetHash();
+    stake.vtx = {MakeTransactionRef(stake_cb), MakeTransactionRef(stake_tx)};
+    stake.stake_signature = "already-authenticated fixture";
+    stake.hashMerkleRoot = BlockMerkleRoot(stake);
+    CBlockUndo stake_undo;
+    stake_undo.vtxundo.resize(1);
+    stake_undo.vtxundo[0].vprevout.emplace_back(CTxOut{95, principal_script}, h+1, true);
+    stake_undo.vtxundo[0].vprevout[0].stake_eligible = 95;
+    const auto stake_reward = OrdinarySubsidy(h+2, work_history->ordinary_issued, 100);
+    BOOST_REQUIRE(stake_reward);
+    const auto stake_history = AdvanceVerifiedHistory(*work_history, stake, stake.nBits, point,
+        work_history->ordinary_issued+100);
+    BOOST_REQUIRE(stake_history);
+    HybridRecord stake_record{1, work.GetHash(), *stake_history};
+    const auto stake_outputs = ReconstructHybridEligibility(stake, stake_undo, work_record, stake_record, *stake_reward, dev);
+    BOOST_REQUIRE(stake_outputs);
+    BOOST_CHECK(stake_record.history.proven_work == work_record.history.proven_work);
+    BOOST_CHECK_EQUAL((*stake_outputs)[1][1], 95);
+    BOOST_CHECK_EQUAL((*stake_outputs)[1][2], 95);
+    BOOST_CHECK_EQUAL((*stake_outputs)[1][3], 0);
+    BOOST_CHECK(!FeesFromUndo(stake, stake_undo)); // coinstake is not an ordinary fee-paying tx
+    BOOST_REQUIRE(FeesFromUndo(stake, stake_undo, 2));
+    BOOST_CHECK_EQUAL(*FeesFromUndo(stake, stake_undo, 2), 0);
+    auto wrong = stake_record;
+    ++wrong.history.ordinary_issued;
+    BOOST_CHECK(!ReconstructHybridEligibility(stake, stake_undo, work_record, wrong, *stake_reward, dev));
+    stake_undo.vtxundo[0].vprevout[0].stake_eligible = 0;
+    BOOST_CHECK(!ReconstructHybridEligibility(stake, stake_undo, work_record, stake_record, *stake_reward, dev));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_stake_transfer_recovery)
