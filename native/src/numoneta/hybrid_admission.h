@@ -26,6 +26,35 @@ inline bool CheckHybridWitness(const CBlock& block)
     return std::equal(root.begin(),root.end(),block.vtx[0]->vout[index].scriptPubKey.begin()+6);
 }
 
+// Count authorization resources from authenticated spent outputs, not from
+// untrusted witness shape. Ordinary protected input signatures still require
+// native provider validation. A protected stake header costs one extra unit.
+inline bool CheckHybridShieldBudget(const CBlock& block,const CBlockUndo& undo,
+    const Consensus::Params& params,int height)
+{
+#ifdef NUMONETA_NATIVE_SHIELD
+    if (!params.NumonetaShieldActive(height)) return true;
+    auto budget=::profundus::core_adapter::NumonetaShieldBudget(params,height);
+    if (!budget) return false;
+    if (undo.vtxundo.size()!=block.vtx.size()-1) return false;
+    for (size_t i=0;i<undo.vtxundo.size();++i) {
+        const auto& prev=undo.vtxundo[i].vprevout;
+        if (prev.size()!=block.vtx[i+1]->vin.size()) return false;
+        for (const auto& coin:prev) {
+            if (coin.IsSpent()) return false;
+            const auto& script=coin.out.scriptPubKey;
+            if (script.size()!=34 || script[0]!=OP_2 || script[1]!=32) continue;
+            if (!::profundus::tx::charge(budget->used,1,budget->cost_per_protected_input,budget->limit)) return false;
+            if (i==0 && DeclaresStake(block.nVersion) &&
+                !::profundus::tx::charge(budget->used,1,budget->cost_per_protected_input,budget->limit)) return false;
+        }
+    }
+    return true;
+#else
+    return !params.NumonetaShieldActive(height);
+#endif
+}
+
 // Only the native proof verifier may supply verified work or authenticated undo.
 struct HybridAdmission {
     StakeAuthorization status{StakeAuthorization::LocalError};
@@ -67,7 +96,8 @@ inline HybridAdmission ComposeVerifiedHybrid(
             return invalid();
         for (const auto& tx:block.vtx) if (!tx) return invalid();
         bool mutated=false;
-        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated || !CheckHybridWitness(block))
+        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated || !CheckHybridWitness(block) ||
+            !CheckHybridShieldBudget(block,undo,params,parent.nHeight+1))
             return invalid();
         const auto reward=ForwardReward(parent.nHeight+1,params);
         const auto recipient=DevelopmentScript(params);
