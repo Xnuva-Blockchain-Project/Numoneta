@@ -302,10 +302,27 @@ protected:
 arith_uint256 GetBitsProof(uint32_t bits);
 
 /** Compute how much work a block index entry corresponds to. */
-inline arith_uint256 GetBlockProof(const CBlockIndex& block) { return GetBitsProof(block.nBits); }
+bool IsForwardStake(int32_t version, int64_t height);
+
+inline arith_uint256 GetBlockProof(const CBlockIndex& block)
+{
+    return IsForwardStake(block.nVersion, block.nHeight) ? arith_uint256{} : GetBitsProof(block.nBits);
+}
+
+inline const CBlockIndex* LastWorkIndex(const CBlockIndex* index)
+{
+    while (index && IsForwardStake(index->nVersion, index->nHeight)) index = index->pprev;
+    return index;
+}
 
 /** Compute how much work a block header corresponds to. */
 inline arith_uint256 GetBlockProof(const CBlockHeader& header) { return GetBitsProof(header.nBits); }
+
+/** Height-aware claimed work. This is accounting, not proof validation. */
+inline arith_uint256 GetBlockProof(const CBlockHeader& header, int64_t height)
+{
+    return IsForwardStake(header.nVersion, height) ? arith_uint256{} : GetBitsProof(header.nBits);
+}
 
 /** Return the time it would take to redo the work difference between from and to, assuming the current hashrate corresponds to the difficulty at tip, in seconds. */
 int64_t GetBlockProofEquivalentTime(const CBlockIndex& to, const CBlockIndex& from, const CBlockIndex& tip, const Consensus::Params&);

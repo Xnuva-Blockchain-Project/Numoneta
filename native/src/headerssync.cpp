@@ -208,7 +208,7 @@ bool HeadersSyncState::ValidateAndProcessSingleHeader(const CBlockHeader& curren
         }
     }
 
-    m_current_chain_work += GetBlockProof(current);
+    m_current_chain_work += GetBlockProof(current, next_height);
     m_last_header_received = current;
     m_current_height = next_height;
 
@@ -246,7 +246,7 @@ bool HeadersSyncState::ValidateAndStoreRedownloadedHeader(const CBlockHeader& he
     }
 
     // Track work on the redownloaded chain
-    m_redownload_chain_work += GetBlockProof(header);
+    m_redownload_chain_work += GetBlockProof(header, next_height);
 
     if (m_redownload_chain_work >= m_minimum_required_work) {
         m_process_all_remaining_headers = true;

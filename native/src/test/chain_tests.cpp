@@ -102,10 +102,17 @@ BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
     work.nChainWork = historical.nChainWork + GetBitsProof(work.nBits);
     stake.nHeight = 175170;
     stake.nVersion = static_cast<int32_t>(numoneta::candidate::STAKE_VERSION_BIT);
-    stake.nBits = 0;
+    stake.nBits = 0x1f07ffff;
     stake.pprev = &work;
     stake.nChainWork = work.nChainWork;
 
+    CBlockHeader stake_header;
+    stake_header.nVersion = stake.nVersion;
+    stake_header.nBits = stake.nBits;
+    BOOST_CHECK(GetBlockProof(stake) == arith_uint256{});
+    BOOST_CHECK(GetBlockProof(stake_header, stake.nHeight) == arith_uint256{});
+    BOOST_CHECK(GetBlockProof(stake_header, historical.nHeight) == GetBitsProof(stake.nBits));
+    BOOST_CHECK(LastWorkIndex(&stake) == &work);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, params), 120);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params), 120);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(historical, stake, stake, params), -120);

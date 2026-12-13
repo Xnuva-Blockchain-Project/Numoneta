@@ -426,7 +426,7 @@ BlockValidationState TestBlockValidity(
 bool IsBlockMutated(const CBlock& block, bool check_witness_root);
 
 /** Return the sum of the claimed work on a given set of headers. No verification of PoW is done. */
-arith_uint256 CalculateClaimedHeadersWork(std::span<const CBlockHeader> headers);
+arith_uint256 CalculateClaimedHeadersWork(std::span<const CBlockHeader> headers, int64_t parent_height);
 
 enum class VerifyDBResult {
     SUCCESS,
