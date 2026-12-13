@@ -749,9 +749,14 @@ BOOST_AUTO_TEST_CASE(numoneta_selected_policy)
     const auto first=ForwardCategoryCeilings(1);
     BOOST_REQUIRE(first);
     BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},first->work+1,0));
-    // An exact 5% actual-development claim inside both gross and lane caps.
-    BOOST_CHECK(ForwardClaimWithinCeilings(1,false,{},95,5));
-    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},95,4));
+    // Development is 5% of actual gross issuance, rounded down to an atom.
+    BOOST_CHECK(ForwardClaimWithinCeilings(1,false,{},95,5)); // gross 100
+    BOOST_CHECK(ForwardClaimWithinCeilings(1,false,{},95,4)); // gross 99
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},96,4)); // gross 100: underpayment
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},95,3)); // gross 98: underpayment
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},94,6)); // gross 100: overpayment
+    BOOST_CHECK(ForwardClaimWithinCeilings(1,false,{},19,0)); // gross 19
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},20,0)); // gross 20
     BOOST_CHECK(!ForwardClaimWithinCeilings(EMISSION_BLOCKS+1,false,{},95,5));
     const uint256 a{1},b{2},c{3};
     const std::map<uint256,CAmount> claims{{a,10},{b,10},{c,10}};
