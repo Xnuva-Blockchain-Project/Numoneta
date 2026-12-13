@@ -107,7 +107,29 @@ jobs:
           assert ico[22:] == icon
           icns = (root / "bitcoin.icns").read_bytes()
           assert icns[:4] == b"icns" and icns[16:] == icon
-          print("Provisional GUI resources structurally valid; visual acceptance remains open.")
+          splash = (root / "numoneta-splash.png").read_bytes()
+          assert splash[:8] == b"\x89PNG\r\n\x1a\n"
+          pos = 8
+          dimensions = None
+          ended = False
+          while pos < len(splash):
+              assert pos + 12 <= len(splash)
+              size = int.from_bytes(splash[pos:pos+4], "big")
+              assert pos + size + 12 <= len(splash)
+              kind = splash[pos+4:pos+8]
+              data = splash[pos+8:pos+8+size]
+              assert zlib.crc32(kind + data) == int.from_bytes(splash[pos+8+size:pos+12+size], "big")
+              if kind == b"IHDR":
+                  dimensions = struct.unpack(">II", data[:8])
+              pos += size + 12
+              if kind == b"IEND":
+                  ended = True
+                  break
+          assert ended and pos == len(splash)
+          assert dimensions and dimensions[0] >= 960 and dimensions[1] >= 400
+          qrc = pathlib.Path("native/src/qt/bitcoin.qrc").read_text()
+          assert "res/icons/numoneta-splash.png" in qrc
+          print("Numoneta splash PNG chunk integrity and resource registration passed; visual acceptance remains open.")
           PY
       - name: Verify dependency infrastructure and C++20 cancellation
         run: |
