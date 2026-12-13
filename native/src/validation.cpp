@@ -10,6 +10,7 @@
 #include <numoneta/pow_policy.h>
 #include <numoneta/forward_policy.h>
 #include <numoneta/eligibility_policy.h>
+#include <numoneta/hybrid_history.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -2796,6 +2797,17 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              nInputs <= 1 ? 0 : Ticks<MillisecondsDouble>(time_4 - time_2) / (nInputs - 1),
              Ticks<SecondsDouble>(m_chainman.time_verify),
              Ticks<MillisecondsDouble>(m_chainman.time_verify) / m_chainman.num_blocks_total);
+
+    // Seed the hybrid ledger only when explicitly entering the forward
+    // regime. Historical-only operation never creates a new record.
+    // No stake block is admitted by this path.
+    if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
+        pindex->nHeight == numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        const auto anchor=numoneta::candidate::HistoricalProofAnchor(
+            *pindex->pprev,numoneta::profundus::HISTORICAL);
+        if (!anchor || !view.StageHybrid({1,uint256{},*anchor}))
+            return state.Error("Numoneta historical hybrid anchor unavailable");
+    }
 
     if (fJustCheck) {
         return true;
