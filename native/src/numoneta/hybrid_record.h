@@ -43,7 +43,7 @@ struct HybridRecord {
         };
         if (!lane_valid(h.work) || !lane_valid(h.stake) ||
             h.work.count>distance || h.stake.count!=distance-h.work.count) return false;
-        if (!distance) return parent.IsNull() && h.work_anchor==h.block &&
+        if (!distance) return parent.IsNull() && h.block==uint256{historical::TIP} && h.work_anchor==h.block &&
             h.ordinary_issued==profundus::HISTORICAL;
         return !parent.IsNull() && parent!=h.block && h.work.count>0 &&
             h.work_anchor==h.work.last_block &&
