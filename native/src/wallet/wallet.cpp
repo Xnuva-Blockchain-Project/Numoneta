@@ -9,6 +9,7 @@
 #include <addresstype.h>
 #include <blockfilter.h>
 #include <chain.h>
+#include <chainparams.h>
 #include <coins.h>
 #include <common/args.h>
 #include <common/messages.h>
@@ -3392,7 +3393,12 @@ int CWallet::GetTxBlocksToMaturity(const CWalletTx& wtx) const
     }
     int chain_depth = GetTxDepthInMainChain(wtx);
     assert(chain_depth >= 0); // coinbase tx should not be conflicted
-    return std::max(0, (COINBASE_MATURITY+1) - chain_depth);
+    const auto* confirmed = wtx.state<TxStateConfirmed>();
+    const auto& consensus = Params().GetConsensus();
+    const bool forward = consensus.numoneta_historical && consensus.numoneta_forward;
+    const int maturity = numoneta::CoinbaseMaturityForOrigin(forward,
+        confirmed ? confirmed->confirmed_block_height : -1);
+    return std::max(0, (maturity+1) - chain_depth);
 }
 
 bool CWallet::IsTxImmatureCoinBase(const CWalletTx& wtx) const

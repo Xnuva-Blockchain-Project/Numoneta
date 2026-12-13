@@ -9,6 +9,9 @@
 #include <numoneta/restitution_allocation.h>
 #include <numoneta/hybrid_history.h>
 #include <consensus/merkle.h>
+#include <consensus/consensus.h>
+#include <consensus/tx_verify.h>
+#include <consensus/validation.h>
 #include <streams.h>
 #include <test/util/common.h>
 #include <test/util/poolresourcetester.h>
@@ -697,6 +700,32 @@ BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
     recovered.vtxundo[0].vprevout.clear();
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_forward_maturity)
+{
+    constexpr int h=numoneta::historical::TIP_HEIGHT;
+    BOOST_CHECK_EQUAL(numoneta::CoinbaseMaturityForOrigin(true,h),20);
+    BOOST_CHECK_EQUAL(numoneta::CoinbaseMaturityForOrigin(true,h+1),256);
+    BOOST_CHECK_EQUAL(numoneta::CoinbaseMaturityForOrigin(false,h+1),20);
+    const CScript script=CScript{} << OP_TRUE;
+    const COutPoint point{Txid::FromUint256(uint256{17}),0};
+    CCoinsView base;
+    CCoinsViewCache coins{&base};
+    coins.AddCoin(point,Coin{CTxOut{1000,script},h+1,true},false);
+    CMutableTransaction spend;
+    spend.vin.emplace_back(point);
+    spend.vout.emplace_back(900,script);
+    const CTransaction tx{spend};
+    CAmount fee=0;
+    TxValidationState immature;
+    BOOST_CHECK(!Consensus::CheckTxInputs(tx,immature,coins,h+256,fee,MAX_MONEY,true));
+    BOOST_CHECK_EQUAL(immature.GetRejectReason(),"bad-txns-premature-spend-of-coinbase");
+    TxValidationState mature;
+    BOOST_CHECK(Consensus::CheckTxInputs(tx,mature,coins,h+257,fee,MAX_MONEY,true));
+    BOOST_CHECK_EQUAL(fee,100);
+    TxValidationState legacy;
+    BOOST_CHECK(Consensus::CheckTxInputs(tx,legacy,coins,h+21,fee,MAX_MONEY,false));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_selected_policy)

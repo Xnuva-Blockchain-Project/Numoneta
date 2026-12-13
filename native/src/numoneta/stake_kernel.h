@@ -2,6 +2,7 @@
 #pragma once
 #include <arith_uint256.h>
 #include <chain.h>
+#include <consensus/consensus.h>
 #include <coins.h>
 #include <numoneta/forward_policy.h>
 #include <xnuva/pos.hpp>
@@ -55,7 +56,8 @@ inline bool CheckSelectiveKernel(const StakeKernelPolicy& policy,
         coin->stake_eligible>coin->out.nValue || !MoneyRange(coin->stake_eligible) ||
         coin->nHeight<RANDOMX_ACTIVATION_HEIGHT ||
         coin->nHeight>static_cast<uint32_t>(parent.nHeight) ||
-        int64_t{parent.nHeight}+1-coin->nHeight<policy.maturity_blocks) return false;
+        int64_t{parent.nHeight}+1-coin->nHeight<policy.maturity_blocks ||
+        (coin->IsCoinBase() && !CoinbaseMature(true,coin->nHeight,int64_t{parent.nHeight}+1))) return false;
     const auto* origin=parent.GetAncestor(static_cast<int>(coin->nHeight));
     if (!origin || candidate_time<origin->nTime) return false;
     const auto target=DeriveTarget(expected_bits,policy.target_limit);

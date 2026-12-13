@@ -19,6 +19,21 @@ static const int64_t MAX_BLOCK_SIGOPS_COST = 80000;
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
 // Historical AMLToken maturity; future changes require explicit consensus activation.
 static const int COINBASE_MATURITY = numoneta::historical::MATURITY;
+namespace numoneta {
+inline constexpr int FORWARD_COINBASE_MATURITY = 256;
+// The origin, not the spending height, selects the rule. No retrospective
+// extension of historical coinbase locks when the network revives.
+inline constexpr int CoinbaseMaturityForOrigin(bool forward_profile, int64_t origin_height)
+{
+    return forward_profile && origin_height > historical::TIP_HEIGHT
+        ? FORWARD_COINBASE_MATURITY : historical::MATURITY;
+}
+inline constexpr bool CoinbaseMature(bool forward_profile, int64_t origin_height, int64_t spend_height)
+{
+    return origin_height >= 0 && spend_height >= origin_height &&
+        spend_height-origin_height >= CoinbaseMaturityForOrigin(forward_profile,origin_height);
+}
+} // namespace numoneta
 
 static const int WITNESS_SCALE_FACTOR = 4;
 
