@@ -103,6 +103,7 @@ public:
     static constexpr int SHORTTXIDS_LENGTH = 6;
 
     CBlockHeader header;
+    std::string stake_signature;
 
     /**
      * Dummy for deserialization
@@ -121,6 +122,13 @@ public:
     SERIALIZE_METHODS(CBlockHeaderAndShortTxIDs, obj)
     {
         READWRITE(obj.header, obj.nonce, Using<VectorFormatter<CustomUintFormatter<SHORTTXIDS_LENGTH>>>(obj.shorttxids), obj.prefilledtxn);
+        if (numoneta::candidate::DeclaresStake(obj.header.nVersion)) {
+            READWRITE(LIMITED_STRING(obj.stake_signature, numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES));
+            if (obj.stake_signature.empty() || obj.stake_signature.size() > numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES)
+                throw std::ios_base::failure("invalid compact Numoneta stake signature length");
+        } else {
+            SER_READ(obj, obj.stake_signature.clear());
+        }
         if (ser_action.ForRead()) {
             if (obj.BlockTxCount() > std::numeric_limits<uint16_t>::max()) {
                 throw std::ios_base::failure("indexes overflowed 16 bits");
@@ -133,6 +141,7 @@ public:
 class PartiallyDownloadedBlock {
 protected:
     std::vector<CTransactionRef> txn_available;
+    std::string m_stake_signature;
     size_t prefilled_count = 0, mempool_count = 0, extra_count = 0;
     const CTxMemPool* pool;
 public:

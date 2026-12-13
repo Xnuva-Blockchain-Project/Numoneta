@@ -7,6 +7,7 @@
 #define BITCOIN_PRIMITIVES_BLOCK_H
 
 #include <primitives/transaction.h>
+#include <numoneta/proof_type.h>
 #include <serialize.h>
 #include <uint256.h>
 #include <util/time.h>
@@ -75,6 +76,8 @@ class CBlock : public CBlockHeader
 public:
     // network and disk
     std::vector<CTransactionRef> vtx;
+    // Detached forward stake proof; legacy and work block framing is unchanged.
+    std::string stake_signature;
 
     // Memory-only flags for caching expensive checks
     mutable bool fChecked;                            // CheckBlock()
@@ -95,12 +98,20 @@ public:
     SERIALIZE_METHODS(CBlock, obj)
     {
         READWRITE(AsBase<CBlockHeader>(obj), obj.vtx);
+        if (numoneta::candidate::DeclaresStake(obj.nVersion)) {
+            READWRITE(LIMITED_STRING(obj.stake_signature, numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES));
+            if (obj.stake_signature.empty() || obj.stake_signature.size() > numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES)
+                throw std::ios_base::failure("invalid Numoneta stake signature length");
+        } else {
+            SER_READ(obj, obj.stake_signature.clear());
+        }
     }
 
     void SetNull()
     {
         CBlockHeader::SetNull();
         vtx.clear();
+        stake_signature.clear();
         fChecked = false;
         m_checked_witness_commitment = false;
         m_checked_merkle_root = false;
