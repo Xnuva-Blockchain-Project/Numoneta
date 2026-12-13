@@ -5,6 +5,8 @@
 #include <boost/test/unit_test.hpp>
 
 #include <chain.h>
+#include <numoneta/proof_type.h>
+#include <limits>
 #include <test/util/setup_common.h>
 
 #include <memory>
@@ -80,6 +82,36 @@ BOOST_AUTO_TEST_CASE(chain_test)
             BOOST_CHECK(result == NaiveLastCommonAncestor(block1, block2));
         }
     }
+}
+
+// The historical boundary must retain its original work denominator.
+// Forward stake tips must use the preceding actual work target instead.
+BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
+{
+    Consensus::Params params{};
+    params.nPowTargetSpacing = 120;
+    CBlockIndex historical, work, stake;
+    historical.nHeight = 175168;
+    historical.nVersion = 1;
+    historical.nBits = 0x1f07ffff;
+    historical.nChainWork = GetBitsProof(historical.nBits);
+    work.nHeight = 175169;
+    work.nVersion = 1;
+    work.nBits = 0x1f07ffff;
+    work.pprev = &historical;
+    work.nChainWork = historical.nChainWork + GetBitsProof(work.nBits);
+    stake.nHeight = 175170;
+    stake.nVersion = static_cast<int32_t>(numoneta::candidate::STAKE_VERSION_BIT);
+    stake.nBits = 0;
+    stake.pprev = &work;
+    stake.nChainWork = work.nChainWork;
+
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, params), 120);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params), 120);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(historical, stake, stake, params), -120);
+    stake.pprev = nullptr;
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params),
+                      std::numeric_limits<int64_t>::max());
 }
 
 BOOST_AUTO_TEST_SUITE_END()
