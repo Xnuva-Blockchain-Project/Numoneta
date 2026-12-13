@@ -181,17 +181,24 @@ unsigned int GetNextWorkRequired(
             const auto* boundary = pindexLast->GetAncestor(numoneta::historical::TIP_HEIGHT);
             if (!boundary || !boundary->phashBlock ||
                 boundary->GetBlockHash() != uint256{numoneta::historical::TIP}) return 0;
-            std::optional<uint32_t> anchor_time;
-            if (pindexLast->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
-                const auto* anchor = pindexLast->GetAncestor(numoneta::RANDOMX_ACTIVATION_HEIGHT);
-                if (!anchor || anchor->nBits != params.numoneta_forward_initial_bits) return 0;
-                anchor_time = anchor->nTime;
-            }
-            const numoneta::candidate::Difficulty policy{
-                params.numoneta_forward_pow_limit, params.numoneta_forward_initial_bits,
-                params.numoneta_forward_spacing, params.numoneta_forward_half_life};
-            return numoneta::candidate::NextBits(pindexLast->nHeight + 1,
-                pindexLast->nTime, anchor_time, policy).value_or(0);
+            if (pindexLast->nHeight==numoneta::historical::TIP_HEIGHT)
+                return numoneta::candidate::DeriveTarget(params.numoneta_forward_initial_bits,
+                    params.numoneta_forward_pow_limit) ? params.numoneta_forward_initial_bits : 0;
+            const auto* work=pindexLast->numoneta_last_work;
+            const auto* anchor=pindexLast->numoneta_asert_anchor;
+            const auto spacing=pindexLast->numoneta_has_stake ?
+                params.numoneta_work_lane_spacing : params.numoneta_forward_spacing;
+            if (!work || !anchor || !spacing || !params.numoneta_forward_half_life ||
+                work->numoneta_work_count<anchor->numoneta_work_count) return 0;
+            const auto target=numoneta::candidate::DeriveTarget(anchor->nBits,params.numoneta_forward_pow_limit);
+            if (!target || target->GetCompact()!=anchor->nBits) return 0;
+            const int64_t distance=work->numoneta_work_count-anchor->numoneta_work_count;
+            const int64_t elapsed=int64_t{work->nTime}-anchor->nTime+spacing;
+            constexpr int64_t bound=int64_t{1}<<47;
+            if (distance>=bound/spacing || elapsed-int64_t{spacing}*(distance+1)<=-bound ||
+                elapsed-int64_t{spacing}*(distance+1)>=bound) return 0;
+            return CalculateASERT(*target,spacing,elapsed,distance,
+                UintToArith256(params.numoneta_forward_pow_limit),params.numoneta_forward_half_life).GetCompact();
         }
         const auto interval = params.DifficultyAdjustmentInterval();
         assert(interval == 10);

@@ -117,6 +117,13 @@ public:
     //! (memory only) Total amount of work (expected number of hashes) in the chain up to and including this block
     arith_uint256 nChainWork{};
 
+    // Derived immutable forward-profile metadata. Never serialized: rebuild
+    // in parent order on startup. Historical indices leave these null/zero.
+    const CBlockIndex* numoneta_last_work{nullptr};
+    const CBlockIndex* numoneta_asert_anchor{nullptr};
+    uint64_t numoneta_work_count{0};
+    bool numoneta_has_stake{false};
+
     //! Number of transactions in this block. This will be nonzero if the block
     //! reached the VALID_TRANSACTIONS level, and zero otherwise.
     //! Note: in a potential headers-first mode, this number cannot be relied upon
@@ -303,6 +310,8 @@ arith_uint256 GetBitsProof(uint32_t bits);
 
 /** Classify declared stake only in the enabled canonical NUMT profile. Not proof verification. */
 bool IsForwardStake(int32_t version, int64_t height, const Consensus::Params& params);
+bool IsNumonetaForward(int64_t height, const Consensus::Params& params);
+void BuildNumonetaWorkHistory(CBlockIndex& index,const Consensus::Params& params);
 
 /** Work-only arithmetic for legacy callers and fixtures; no proof classification. */
 inline arith_uint256 GetBlockProof(const CBlockIndex& block) { return GetBitsProof(block.nBits); }

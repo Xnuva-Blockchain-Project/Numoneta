@@ -73,12 +73,29 @@ void CBlockIndex::BuildSkip()
         pskip = pprev->GetAncestor(xnuva::chain::GetSkipHeight(nHeight));
 }
 
-bool IsForwardStake(int32_t version, int64_t height, const Consensus::Params& params)
+bool IsNumonetaForward(int64_t height,const Consensus::Params& params)
 {
     static const uint256 genesis{"00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538"};
     return params.numoneta_historical && params.numoneta_forward &&
-        params.hashGenesisBlock == genesis &&
-        height > numoneta::historical::TIP_HEIGHT && numoneta::candidate::DeclaresStake(version);
+        params.hashGenesisBlock==genesis && height>numoneta::historical::TIP_HEIGHT;
+}
+bool IsForwardStake(int32_t version, int64_t height, const Consensus::Params& params)
+{
+    return IsNumonetaForward(height,params) && numoneta::candidate::DeclaresStake(version);
+}
+void BuildNumonetaWorkHistory(CBlockIndex& index,const Consensus::Params& params)
+{
+    if (!IsNumonetaForward(index.nHeight,params) || !index.pprev) return;
+    const auto& parent=*index.pprev;
+    const bool stake=IsForwardStake(index.nVersion,index.nHeight,params);
+    index.numoneta_work_count=parent.numoneta_work_count+(!stake);
+    index.numoneta_last_work=stake?parent.numoneta_last_work:&index;
+    index.numoneta_has_stake=parent.numoneta_has_stake || stake;
+    index.numoneta_asert_anchor=parent.numoneta_asert_anchor;
+    if (!stake && !index.numoneta_asert_anchor) index.numoneta_asert_anchor=&index;
+    // Transition from the 120-second bootstrap to the selected work lane
+    // at the first stake. Anchor on the previous actual work, not stake time.
+    if (stake && !parent.numoneta_has_stake) index.numoneta_asert_anchor=parent.numoneta_last_work;
 }
 
 arith_uint256 GetBitsProof(uint32_t bits)
@@ -106,7 +123,9 @@ int64_t GetBlockProofEquivalentTime(const CBlockIndex& to, const CBlockIndex& fr
     const bool forward_work = params.numoneta_historical && params.numoneta_forward &&
         work_tip->nHeight > numoneta::historical::TIP_HEIGHT &&
         params.hashGenesisBlock == uint256{"00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538"};
-    const int64_t spacing = forward_work ? params.numoneta_forward_spacing : params.nPowTargetSpacing;
+    const int64_t spacing = forward_work ?
+        (tip.numoneta_has_stake ? params.numoneta_work_lane_spacing : params.numoneta_forward_spacing)
+        : params.nPowTargetSpacing;
     if (spacing <= 0) return sign * std::numeric_limits<int64_t>::max();
     r = r * arith_uint256(spacing) / GetBitsProof(work_tip->nBits);
     if (r.bits() > 63) {

@@ -784,7 +784,8 @@ public:
     DisconnectResult DisconnectBlock(const CBlock& block, const CBlockIndex* pindex, CCoinsViewCache& view)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool ConnectBlock(const CBlock& block, BlockValidationState& state, CBlockIndex* pindex,
-                      CCoinsViewCache& view, bool fJustCheck = false) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+                      CCoinsViewCache& view, bool fJustCheck = false, CBlockUndo* verified_undo = nullptr,
+                      bool verify_forward_pow = true) EXCLUSIVE_LOCKS_REQUIRED(cs_main);
 
     // Reconstruct a previously validated parent in a disposable overlay.
     // Hold cs_main throughout the lifetime. Never flush to the active view.

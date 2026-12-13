@@ -130,6 +130,13 @@ BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
     BOOST_CHECK(GetBlockProof(stake, wrong_genesis) == raw);
     BOOST_CHECK(LastWorkIndex(&stake, params) == &work);
     BOOST_CHECK(LastWorkIndex(&stake, inactive) == &stake);
+    BuildNumonetaWorkHistory(work,params);
+    BuildNumonetaWorkHistory(stake,params);
+    BOOST_CHECK_EQUAL(work.numoneta_work_count,1);
+    BOOST_CHECK_EQUAL(stake.numoneta_work_count,1);
+    BOOST_CHECK(stake.numoneta_last_work==&work);
+    BOOST_CHECK(stake.numoneta_asert_anchor==&work);
+    BOOST_CHECK(stake.numoneta_has_stake);
     const std::vector<CBlockHeader> headers{stake_header, stake_header};
     BOOST_CHECK(CalculateClaimedHeadersWork(headers, historical.nHeight - 1, params) == raw);
     BOOST_CHECK(CalculateClaimedHeadersWork(headers, historical.nHeight - 1, inactive) == raw + raw);
@@ -137,8 +144,8 @@ BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, historical, params), 60);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, inactive), 60);
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(work, historical, work, params), 120);
-    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params), 120);
-    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(historical, stake, stake, params), -120);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params), params.numoneta_work_lane_spacing);
+    BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(historical, stake, stake, params), -int64_t{params.numoneta_work_lane_spacing});
     stake.pprev = nullptr;
     BOOST_CHECK_EQUAL(GetBlockProofEquivalentTime(stake, historical, stake, params),
                       std::numeric_limits<int64_t>::max());

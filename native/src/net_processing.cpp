@@ -404,6 +404,10 @@ struct Peer {
 
     /** Time of the last getheaders message to this peer */
     NodeClock::time_point m_last_getheaders_timestamp GUARDED_BY(NetEventsInterface::g_msgproc_mutex){};
+    // At most one outstanding forward full-block fetch per peer; no
+    // untrusted stake header is inserted into the global index.
+    uint256 m_numoneta_requested GUARDED_BY(NetEventsInterface::g_msgproc_mutex){};
+    NodeClock::time_point m_numoneta_requested_at GUARDED_BY(NetEventsInterface::g_msgproc_mutex){};
 
     /** Protects headers-sync state and its XNUV RandomX branch state. **/
     Mutex m_headers_sync_mutex;
@@ -3186,6 +3190,36 @@ void PeerManagerImpl::ProcessHeadersMessage(CNode& pfrom, Peer& peer,
         return;
     }
 
+    // Forward NUMT sync follows Uminta's sequential full-block path.
+    // Keep the historical header prefix on the ordinary presync route.
+    {
+        LOCK(cs_main);
+        const auto* parent=m_chainman.m_blockman.LookupBlockIndex(headers.front().hashPrevBlock);
+        if (parent && m_chainparams.GetConsensus().numoneta_forward &&
+            m_chainparams.GetConsensus().numoneta_historical) {
+            size_t first=0;
+            while (first<headers.size() &&
+                !IsNumonetaForward(int64_t{parent->nHeight}+1+first,m_chainparams.GetConsensus())) ++first;
+            if (first==0) {
+                const auto hash=headers.front().GetHash();
+                if (parent->IsValid(BLOCK_VALID_SCRIPTS) && parent->nChainWork>=GetAntiDoSWorkThreshold() &&
+                    parent->nHeight<=m_chainman.ActiveHeight() &&
+                    (!peer.m_numoneta_requested.IsNull() ?
+                        NodeClock::now()-peer.m_numoneta_requested_at>HEADERS_RESPONSE_TIME : true) &&
+                    !m_chainman.m_blockman.LookupBlockIndex(hash)) {
+                    peer.m_numoneta_requested=hash;
+                    peer.m_numoneta_requested_at=NodeClock::now();
+                    std::vector<CInv> inv{CInv(MSG_BLOCK|GetFetchFlags(peer),hash)};
+                    MakeAndPushMessage(pfrom,NetMsgType::GETDATA,inv);
+                }
+                return;
+            }
+            if (first<headers.size()) {
+                headers.resize(first);
+                nCount=headers.size();
+            }
+        }
+    }
     const CBlockIndex *pindexLast = nullptr;
 
     // We'll set already_validated_work to true if these headers are
@@ -3290,7 +3324,7 @@ void PeerManagerImpl::ProcessHeadersMessage(CNode& pfrom, Peer& peer,
             return;
         }
     }
-    assert(pindexLast);
+    if (!processed || !pindexLast) return;
 
     if (processed && received_new_header) {
         LogBlockHeader(*pindexLast, pfrom, /*via_compact_block=*/false);
@@ -4775,6 +4809,20 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
             return;
         }
 
+        if (IsNumonetaForward(int64_t{prev_block->nHeight}+1,m_chainparams.GetConsensus())) {
+            if (prev_block->IsValid(BLOCK_VALID_SCRIPTS) &&
+                prev_block->nHeight<=m_chainman.ActiveHeight() &&
+                prev_block->nChainWork>=GetAntiDoSWorkThreshold() &&
+                !m_chainman.m_blockman.LookupBlockIndex(blockhash) &&
+                (peer.m_numoneta_requested.IsNull() ||
+                    NodeClock::now()-peer.m_numoneta_requested_at>HEADERS_RESPONSE_TIME)) {
+                peer.m_numoneta_requested=blockhash;
+                peer.m_numoneta_requested_at=NodeClock::now();
+                std::vector<CInv> inv{CInv(MSG_BLOCK|GetFetchFlags(peer),blockhash)};
+                MakeAndPushMessage(pfrom,NetMsgType::GETDATA,inv);
+            }
+            return;
+        }
         if (!m_chainman.m_blockman.LookupBlockIndex(blockhash)) {
             received_new_header = true;
         }
@@ -4790,7 +4838,7 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
         }
 
         // If AcceptBlockHeader returned true, it set pindex
-        Assert(pindex);
+        if (!pindex) return;
         if (received_new_header) {
             LogBlockHeader(*pindex, pfrom, /*via_compact_block=*/true);
         }
@@ -5079,7 +5127,8 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
             LOCK(cs_main);
             // Always process the block if we requested it, since we may
             // need it even when it's not a candidate for a new best tip.
-            forceProcessing = IsBlockRequested(hash);
+            forceProcessing = IsBlockRequested(hash) || peer.m_numoneta_requested==hash;
+            if (peer.m_numoneta_requested==hash) peer.m_numoneta_requested.SetNull();
             RemoveBlockRequest(hash, pfrom.GetId());
             // mapBlockSource is only used for punishing peers and setting
             // which peers send us compact blocks, so the race between here and
@@ -5092,6 +5141,14 @@ void PeerManagerImpl::ProcessMessage(Peer& peer, CNode& pfrom, const std::string
             }
         }
         ProcessBlock(pfrom, pblock, forceProcessing, min_pow_checked);
+        if (prev_block && IsNumonetaForward(int64_t{prev_block->nHeight}+1,m_chainparams.GetConsensus())) {
+            LOCK(cs_main);
+            const auto* index=m_chainman.m_blockman.LookupBlockIndex(hash);
+            if (index && index->IsValid(BLOCK_VALID_SCRIPTS)) {
+                peer.m_last_getheaders_timestamp={};
+                MaybeSendGetHeaders(pfrom,GetLocator(index),peer);
+            }
+        }
         return;
     }
 

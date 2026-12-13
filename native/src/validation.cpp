@@ -2071,10 +2071,10 @@ void Chainstate::CheckForkWarningConditions()
     const CBlockIndex* work_tip = LastWorkIndex(tip, m_chainman.GetConsensus());
     if (tip && work_tip && m_chainman.m_best_invalid &&
         m_chainman.m_best_invalid->nChainWork > tip->nChainWork + (GetBitsProof(work_tip->nBits) * 6)) {
-        LogWarning("Found invalid chain more than 6 blocks longer than our best chain. This could be due to database corruption or consensus incompatibility with peers.");
+        LogWarning("Found invalid chain with more than 6 blocks' equivalent proof of work beyond our best chain. This could be due to database corruption or consensus incompatibility with peers.");
         m_chainman.GetNotifications().warningSet(
             kernel::Warning::LARGE_WORK_INVALID_CHAIN,
-            _("Warning: Found invalid chain more than 6 blocks longer than our best chain. This could be due to database corruption or consensus incompatibility with peers."));
+            _("Warning: Found invalid chain with more than 6 blocks' equivalent proof of work beyond our best chain. This could be due to database corruption or consensus incompatibility with peers."));
     } else {
         m_chainman.GetNotifications().warningUnset(kernel::Warning::LARGE_WORK_INVALID_CHAIN);
     }
@@ -2483,7 +2483,7 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
  *  Validity checks that depend on the UTXO set are also done; ConnectBlock()
  *  can fail if those validity checks fail (among other reasons). */
 bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, CBlockIndex* pindex,
-                               CCoinsViewCache& view, bool fJustCheck)
+                               CCoinsViewCache& view, bool fJustCheck, CBlockUndo* verified_undo, bool verify_forward_pow)
 {
     AssertLockHeld(cs_main);
     assert(pindex);
@@ -2626,7 +2626,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         script_check_reason = "Numoneta mandatory Shield verification";
     }
     const bool forward_stake=IsForwardStake(block.nVersion,pindex->nHeight,shield_params);
-    if (forward_stake) script_check_reason="Numoneta mandatory stake verification";
+    if (IsNumonetaForward(pindex->nHeight,shield_params)) script_check_reason="Numoneta mandatory forward proof verification";
     const bool fScriptChecks{!!script_check_reason};
 #ifdef NUMONETA_NATIVE_SHIELD
     std::optional<profundus::core_adapter::CandidateBlockSession> protected_session;
@@ -2901,7 +2901,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             *stake_policy,*hybrid_difficulty,false);
         using S=numoneta::candidate::StakeAuthorization;
         if (verified.status==S::Invalid)
-            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-stake-proof");
+            return state.Invalid(BlockValidationResult::BLOCK_MUTATED,"numt-invalid-stake-proof");
         if (verified.status!=S::Valid || !verified.record || verified.reward_index!=1 ||
             verified.record->history.proven_work!=pindex->nChainWork ||
             !view.StageHybrid(*verified.record))
@@ -2929,6 +2929,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         const auto expected=GetNextWorkRequired(pindex->pprev,&block,monetary_params);
         if (!expected || expected!=block.nBits)
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-target");
+        // Unsigned mining template checks must not require a mined nonce.
+        // This exception is local-only and cannot persist a proof record.
+        if (fJustCheck && !verify_forward_pow && !verified_undo) return true;
         try {
             const auto proof=xnuva::ValidateProofOfWork(block,pindex->pprev,
                 monetary_params,m_blockman.RandomXContexts());
@@ -2948,6 +2951,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     }
 
     if (fJustCheck) {
+        if (verified_undo) *verified_undo=std::move(blockundo);
         return true;
     }
 
@@ -3526,8 +3530,25 @@ CBlockIndex* Chainstate::FindMostWorkChain()
             }
             pindexTest = pindexTest->pprev;
         }
-        if (!fInvalidAncestor)
+        if (!fInvalidAncestor) {
+            if (IsNumonetaForward(pindexNew->nHeight,m_chainman.GetConsensus())) {
+                const auto* tip=m_chain.Tip();
+                const auto record=CoinsTip().GetHybridAt(pindexNew->GetBlockHash());
+                if (!record || !record->WellFormed() || !pindexNew->IsValid(BLOCK_VALID_SCRIPTS) ||
+                    record->history.proven_work!=pindexNew->nChainWork) {
+                    setBlockIndexCandidates.erase(pindexNew);
+                    continue;
+                }
+                if (tip && IsNumonetaForward(tip->nHeight,m_chainman.GetConsensus())) {
+                    const auto order=numoneta::candidate::CompareStoredHybrid(CoinsTip(),*pindexNew,*tip);
+                    if (!order || *order<0) {
+                        setBlockIndexCandidates.erase(pindexNew);
+                        continue;
+                    }
+                }
+            }
             return pindexNew;
+        }
     } while(true);
 }
 
@@ -4103,6 +4124,10 @@ void Chainstate::TryAddBlockIndexCandidate(CBlockIndex* pindex)
         return;
     }
 
+    // Forward indices enter the candidate set only after full pre-admission.
+    if (IsNumonetaForward(pindex->nHeight,m_chainman.GetConsensus()) &&
+        !pindex->IsValid(BLOCK_VALID_SCRIPTS)) return;
+
     // The block only is a candidate for the most-work-chain if it has the same
     // or more work than our current tip.
     if (m_chain.Tip() != nullptr && setBlockIndexCandidates.value_comp()(pindex, m_chain.Tip())) {
@@ -4461,15 +4486,24 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
         ((!consensusParams.numoneta_forward && !numoneta::HistoricalPoWAllowed(nHeight)) || (nHeight == numoneta::historical::TIP_HEIGHT && block.GetHash() != uint256{numoneta::historical::TIP}))) {
         return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "numt-history-boundary", "historical boundary mismatch or revival disabled");
     }
-    const auto expected_bits = GetNextWorkRequired(pindexPrev, &block, consensusParams);
-    if (!expected_bits || block.nBits != expected_bits)
-        return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "bad-diffbits", "incorrect proof of work");
+    const bool stake=IsForwardStake(block.nVersion,nHeight,consensusParams);
+    if (stake) {
+        const auto target=numoneta::candidate::DeriveTarget(block.nBits,consensusParams.numoneta_stake_limit);
+        if (nHeight<=numoneta::RANDOMX_ACTIVATION_HEIGHT || !target || target->GetCompact()!=block.nBits)
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER,"numt-invalid-stake-target");
+        // Exact target and signature require authenticated parent state and
+        // full block admission; this check is not authorization.
+    } else {
+        const auto expected_bits=GetNextWorkRequired(pindexPrev,&block,consensusParams);
+        if (!expected_bits || block.nBits!=expected_bits)
+            return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER,"bad-diffbits","incorrect proof of work");
+    }
 
-    if (check_pow && consensusParams.numoneta_historical && nHeight <= numoneta::historical::TIP_HEIGHT) {
+    if (!stake && check_pow && consensusParams.numoneta_historical && nHeight <= numoneta::historical::TIP_HEIGHT) {
         if (!CheckProofOfWorkImpl(block.GetHash(), block.nBits, consensusParams)) {
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER, "high-hash", "historical SHA256d proof of work failed");
         }
-    } else if (check_pow) {
+    } else if (!stake && check_pow) {
         try {
             const auto pow_result{
                 xnuva::ValidateProofOfWork(
@@ -4753,6 +4787,8 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
             return state.Invalid(BlockValidationResult::BLOCK_MISSING_PREV, "prev-blk-not-found");
         }
         pindexPrev = &((*mi).second);
+        if (IsNumonetaForward(int64_t{pindexPrev->nHeight}+1,GetConsensus()))
+            return state.Error("Numoneta forward header requires authenticated full block");
         if (pindexPrev->nStatus & BLOCK_FAILED_VALID) {
             LogDebug(BCLog::VALIDATION, "header %s has prev block invalid: %s\n", hash.ToString(), block.hashPrevBlock.ToString());
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_PREV, "bad-prevblk");
@@ -4841,11 +4877,47 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     CBlockIndex *pindexDummy = nullptr;
     CBlockIndex *&pindex = ppindex ? *ppindex : pindexDummy;
 
-    bool accepted_header{AcceptBlockHeader(block, state, &pindex, min_pow_checked)};
+    // Adapt Uminta full-branch pre-admission. Do not index or publish any
+    // forward proof from headers alone. Reconstruct the exact parent in a
+    // disposable overlay; commit only authenticated undo and history.
+    auto* parent=m_blockman.LookupBlockIndex(block.hashPrevBlock);
+    const bool forward=parent && IsNumonetaForward(int64_t{parent->nHeight}+1,GetConsensus());
+    std::optional<CBlockUndo> verified_undo;
+    std::optional<numoneta::candidate::HybridRecord> verified_history,verified_anchor;
+    if (forward) {
+        pindex=m_blockman.LookupBlockIndex(block.GetHash());
+        if (pindex && (pindex->nStatus & BLOCK_FAILED_VALID))
+            return state.Invalid(BlockValidationResult::BLOCK_CACHED_INVALID,"duplicate-invalid");
+        if (pindex && (pindex->nStatus & BLOCK_HAVE_DATA)) return true;
+        if (!min_pow_checked || !parent->IsValid(BLOCK_VALID_SCRIPTS) ||
+            (parent!=ActiveTip() && !fRequested))
+            return state.Error("Numoneta forward parent or work threshold unavailable");
+        if (!CheckBlock(block,state,GetConsensus()) ||
+            !ContextualCheckBlockHeader(block,state,m_blockman,*this,parent,true) ||
+            !ContextualCheckBlock(block,state,*this,parent)) return false;
+        // Same bounded overlay architecture as the Uminta pre-admission
+        // path. Resource exhaustion defers, never invalidates a branch.
+        auto overlay=ActiveChainstate().ReconstructNumonetaParentView(*parent,144,128*1024*1024,state);
+        if (!overlay) return false;
+        const auto hash=block.GetHash();
+        CBlockIndex candidate{block};
+        candidate.phashBlock=&hash;
+        candidate.pprev=parent;
+        candidate.nHeight=parent->nHeight+1;
+        candidate.nChainWork=parent->nChainWork+GetBlockProof(candidate,GetConsensus());
+        candidate.BuildSkip();
+        BuildNumonetaWorkHistory(candidate,GetConsensus());
+        verified_undo.emplace();
+        if (!ActiveChainstate().ConnectBlock(block,state,&candidate,*overlay,true,&*verified_undo)) return false;
+        if (overlay->DynamicMemoryUsage()>128*1024*1024) return state.Error("Numoneta branch cache bound");
+        verified_history=overlay->GetHybridAt(hash);
+        if (candidate.nHeight==numoneta::RANDOMX_ACTIVATION_HEIGHT)
+            verified_anchor=overlay->GetHybridAt(parent->GetBlockHash());
+        if (!verified_history || (candidate.nHeight==numoneta::RANDOMX_ACTIVATION_HEIGHT && !verified_anchor))
+            return state.Error("Numoneta authenticated history unavailable");
+        pindex=m_blockman.AddToBlockIndex(block,m_best_header);
+    } else if (!AcceptBlockHeader(block,state,&pindex,min_pow_checked)) return false;
     CheckBlockIndex();
-
-    if (!accepted_header)
-        return false;
 
     // Check all requested blocks that we do not already have for validity and
     // save them to disk. Skip processing of unrequested blocks as an anti-DoS
@@ -4894,7 +4966,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 
     // Header is valid/has work, merkle tree and segwit merkle tree are good...RELAY NOW
     // (but if it does not build on our best tip, let the SendMessages loop relay it)
-    if (!IsInitialBlockDownload() && ActiveTip() == pindex->pprev && m_options.signals) {
+    if (!forward && !IsInitialBlockDownload() && ActiveTip() == pindex->pprev && m_options.signals) {
         m_options.signals->NewPoWValidBlock(pindex, pblock);
     }
 
@@ -4913,6 +4985,17 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
             }
         }
         ReceivedBlockTransactions(block, pindex, blockPos);
+        if (verified_history) {
+            if (!verified_undo || !m_blockman.WriteBlockUndo(*verified_undo,state,*pindex))
+                return FatalError(GetNotifications(),state,_("Unable to persist Numoneta authenticated undo."));
+            auto& coins=ActiveChainstate().CoinsTip();
+            if ((verified_anchor && !coins.StageHybrid(*verified_anchor)) || !coins.StageHybrid(*verified_history))
+                return FatalError(GetNotifications(),state,_("Conflicting Numoneta authenticated history."));
+            pindex->RaiseValidity(BLOCK_VALID_SCRIPTS);
+            m_blockman.m_dirty_blockindex.insert(pindex);
+            for (const auto& cs:m_chainstates) cs->TryAddBlockIndexCandidate(pindex);
+            if (!m_best_header || CBlockIndexWorkComparator()(m_best_header,pindex)) m_best_header=pindex;
+        }
     } catch (const std::runtime_error& e) {
         return FatalError(GetNotifications(), state, strprintf(_("System error while saving block to disk: %s"), e.what()));
     }
@@ -5055,10 +5138,12 @@ BlockValidationState TestBlockValidity(
     index_dummy.pprev = tip;
     index_dummy.nHeight = tip->nHeight + 1;
     index_dummy.phashBlock = &block_hash;
+    index_dummy.nChainWork=tip->nChainWork+GetBlockProof(index_dummy,chainstate.m_chainman.GetConsensus());
+    BuildNumonetaWorkHistory(index_dummy,chainstate.m_chainman.GetConsensus());
     CCoinsViewCache view_dummy(&chainstate.CoinsTip());
 
     // Set fJustCheck to true in order to update, and not clear, validation caches.
-    if(!chainstate.ConnectBlock(block, state, &index_dummy, view_dummy, /*fJustCheck=*/true)) {
+    if(!chainstate.ConnectBlock(block, state, &index_dummy, view_dummy, /*fJustCheck=*/true,nullptr,check_pow)) {
         if (state.IsValid()) NONFATAL_UNREACHABLE();
         return state;
     }
@@ -5514,7 +5599,9 @@ bool ChainstateManager::LoadBlockIndex()
             if (pindex->nStatus & BLOCK_FAILED_VALID && (!m_best_invalid || pindex->nChainWork > m_best_invalid->nChainWork)) {
                 m_best_invalid = pindex;
             }
-            if (pindex->IsValid(BLOCK_VALID_TREE) && (m_best_header == nullptr || CBlockIndexWorkComparator()(m_best_header, pindex)))
+            if (pindex->IsValid(BLOCK_VALID_TREE) &&
+                (!IsNumonetaForward(pindex->nHeight,GetConsensus()) || pindex->IsValid(BLOCK_VALID_SCRIPTS)) &&
+                (m_best_header == nullptr || CBlockIndexWorkComparator()(m_best_header,pindex)))
                 m_best_header = pindex;
         }
     }
@@ -6841,7 +6928,11 @@ void ChainstateManager::RecalculateBestHeader()
     AssertLockHeld(cs_main);
     m_best_header = ActiveChain().Tip();
     for (auto& entry : m_blockman.m_block_index) {
-        if (!(entry.second.nStatus & BLOCK_FAILED_VALID) && m_best_header->nChainWork < entry.second.nChainWork) {
+        if (!(entry.second.nStatus & BLOCK_FAILED_VALID) &&
+            (!IsNumonetaForward(entry.second.nHeight,GetConsensus()) || entry.second.IsValid(BLOCK_VALID_SCRIPTS)) &&
+            (IsNumonetaForward(entry.second.nHeight,GetConsensus()) ?
+                CBlockIndexWorkComparator()(m_best_header,&entry.second) :
+                m_best_header->nChainWork<entry.second.nChainWork)) {
             m_best_header = &entry.second;
         }
     }

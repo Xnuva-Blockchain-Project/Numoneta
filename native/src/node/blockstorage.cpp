@@ -17,6 +17,7 @@
 #include <kernel/notifications_interface.h>
 #include <kernel/types.h>
 #include <pow.h>
+#include <numoneta/hybrid_admission.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <random.h>
@@ -178,6 +179,16 @@ bool CBlockIndexWorkComparator::operator()(const CBlockIndex* pa, const CBlockIn
     // First sort by most total work, ...
     if (pa->nChainWork > pb->nChainWork) return false;
     if (pa->nChainWork < pb->nChainWork) return true;
+    // Uminta's deterministic work-anchor/height/hash tie-break, scoped to
+    // forward NUMT indices. Inputs are immutable after index insertion.
+    if (pa->numoneta_last_work && pb->numoneta_last_work) {
+        const auto a=pa->numoneta_last_work->GetBlockHash();
+        const auto b=pb->numoneta_last_work->GetBlockHash();
+        if (a!=b) return b<a;
+        if (pa->nHeight!=pb->nHeight) return pa->nHeight<pb->nHeight;
+        if (pa->GetBlockHash()!=pb->GetBlockHash()) return pb->GetBlockHash()<pa->GetBlockHash();
+        return false;
+    }
 
     // ... then by earliest activatable time, ...
     if (pa->nSequenceId < pb->nSequenceId) return false;
@@ -247,8 +258,10 @@ CBlockIndex* BlockManager::AddToBlockIndex(const CBlockHeader& block, CBlockInde
     }
     pindexNew->nTimeMax = (pindexNew->pprev ? std::max(pindexNew->pprev->nTimeMax, pindexNew->nTime) : pindexNew->nTime);
     pindexNew->nChainWork = (pindexNew->pprev ? pindexNew->pprev->nChainWork : 0) + GetBlockProof(*pindexNew, GetConsensus());
+    BuildNumonetaWorkHistory(*pindexNew,GetConsensus());
     pindexNew->RaiseValidity(BLOCK_VALID_TREE);
-    if (best_header == nullptr || best_header->nChainWork < pindexNew->nChainWork) {
+    if (!IsNumonetaForward(pindexNew->nHeight,GetConsensus()) &&
+        (best_header == nullptr || best_header->nChainWork < pindexNew->nChainWork)) {
         best_header = pindexNew;
     }
 
@@ -466,8 +479,15 @@ bool BlockManager::LoadBlockIndex(const std::optional<uint256>& snapshot_blockha
             return false;
         }
         previous_index = pindex;
-
-        try {
+        BuildNumonetaWorkHistory(*pindex,GetConsensus());
+        if (IsForwardStake(pindex->nVersion,pindex->nHeight,GetConsensus())) {
+            // Same trust boundary as Uminta: indexed stake requires complete
+            // block/undo and actual authorization, never a marker bypass.
+            CBlock stored;
+            if (!pindex->pprev || !pindex->IsValid(BLOCK_VALID_SCRIPTS) ||
+                (pindex->nStatus & BLOCK_HAVE_MASK)!=BLOCK_HAVE_MASK ||
+                !ReadBlock(stored,*pindex)) return false;
+        } else try {
             const auto pow_result{
                 xnuva::ValidateProofOfWork(
                     pindex->GetBlockHeader(),
@@ -1127,6 +1147,39 @@ bool BlockManager::ReadBlock(CBlock& block, const CBlockIndex& index) const
 
     if (!ReadBlock(block, block_pos, index.GetBlockHash())) {
         return false;
+    }
+
+    if (IsForwardStake(block.nVersion,index.nHeight,GetConsensus())) {
+        LOCK(cs_main);
+        if (!index.pprev || !index.IsValid(BLOCK_VALID_SCRIPTS) ||
+            (index.nStatus & BLOCK_HAVE_MASK)!=BLOCK_HAVE_MASK ||
+            block.vtx.size()<2 || block.vtx[1]->vin.size()!=1 ||
+            block.stake_signature.empty() ||
+            block.stake_signature.size()>numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES ||
+            !numoneta::candidate::CheckHybridWitness(block)) return false;
+        CBlockUndo undo;
+        if (!ReadBlockUndo(undo,index) || undo.vtxundo.size()!=block.vtx.size()-1 ||
+            undo.vtxundo[0].vprevout.size()!=1) return false;
+        const auto& principal=undo.vtxundo[0].vprevout[0];
+        if (principal.IsSpent() || !principal.ValidStakeEligibility()) return false;
+        const auto point=block.vtx[1]->vin[0].prevout;
+        const auto signature=std::span<const unsigned char>(
+            reinterpret_cast<const unsigned char*>(block.stake_signature.data()),block.stake_signature.size());
+        const auto& script=principal.out.scriptPubKey;
+        if (script.size()==34 && script[0]==OP_2 && script[1]==32) {
+#ifdef NUMONETA_NATIVE_SHIELD
+            CCoinsView empty;
+            CCoinsViewCache previous{&empty};
+            previous.SetBestBlock(index.pprev->GetBlockHash());
+            previous.AddCoin(point,Coin{principal},false);
+            return numoneta::candidate::CheckProtectedStakeAuthorization(block,previous,point,
+                index.nHeight,GetConsensus(),signature)==numoneta::candidate::StakeAuthorization::Valid;
+#else
+            return false;
+#endif
+        }
+        return numoneta::candidate::CheckClassicalStakeAuthorization(block,principal,point,
+            index.nHeight,GetConsensus().hashGenesisBlock,signature);
     }
 
     try {
