@@ -6,6 +6,7 @@
 #include <chain.h>
 #include <chain/ancestry.h>
 #include <numoneta/proof_type.h>
+#include <numoneta/historical.hpp>
 #include <consensus/pow/target_work.h>
 #include <tinyformat.h>
 #include <util/check.h>
@@ -91,7 +92,7 @@ int64_t GetBlockProofEquivalentTime(const CBlockIndex& to, const CBlockIndex& fr
     // block must not be used as the work-rate denominator. Keep historical
     // Numoneta entries on the original work path.
     const CBlockIndex* work_tip = &tip;
-    while (work_tip && work_tip->nHeight > 175168 &&
+    while (work_tip && work_tip->nHeight > numoneta::historical::TIP_HEIGHT &&
            numoneta::candidate::DeclaresStake(work_tip->nVersion)) {
         work_tip = work_tip->pprev;
     }
