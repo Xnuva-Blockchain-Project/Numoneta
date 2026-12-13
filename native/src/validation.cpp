@@ -4996,6 +4996,17 @@ bool Chainstate::LoadChainTip()
     if (!pindex) {
         return false;
     }
+    // Historical-only tips remain compatible with databases lacking a
+    // hybrid ledger. A forward tip must have its authenticated record.
+    const auto& consensus=m_chainman.GetConsensus();
+    if (consensus.numoneta_historical &&
+        pindex->nHeight>numoneta::historical::TIP_HEIGHT) {
+        if (!consensus.numoneta_forward || !pindex->pprev ||
+            !numoneta::candidate::CompareStoredHybrid(coins_cache,*pindex,*pindex).has_value()) {
+            LogError("Numoneta: forward chainstate history missing or inconsistent\n");
+            return false;
+        }
+    }
     m_chain.SetTip(*pindex);
     m_chainman.UpdateIBDStatus();
     tip = m_chain.Tip();
@@ -5206,10 +5217,32 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
     }
     std::optional<std::vector<CAmount>> reward_eligibility;
     if (forward) {
+        // Recovery must not manufacture proof history from partially applied
+        // coins. The record was persisted before the interrupted UTXO batch.
+        if (!pindex->pprev || numoneta::candidate::DeclaresStake(block.nVersion))
+            return false; // native stake recovery is not yet active
+        const auto previous=inputs.GetHybridAt(pindex->pprev->GetBlockHash());
+        const auto current=inputs.GetHybridAt(pindex->GetBlockHash());
+        if (!previous || !current || !current->Follows(*previous) ||
+            current->history.height!=pindex->nHeight ||
+            current->history.work.last_block!=pindex->GetBlockHash() ||
+            current->history.work.last_bits!=block.nBits ||
+            current->history.work.last_time!=block.nTime) {
+            LogError("Numoneta: missing authenticated work history during recovery\n");
+            return false;
+        }
         const auto fees = numoneta::candidate::FeesFromUndo(block, undo);
         const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, params);
         const auto recipient = numoneta::candidate::DevelopmentScript(params);
         if (fees && reward && recipient) {
+            const auto claim=numoneta::candidate::AccountMiningClaim(*block.vtx[0],*reward,*recipient,*fees);
+            if (!claim) return false;
+            const auto issued=numoneta::candidate::AccumulateMiningIssuance(
+                previous->history.ordinary_issued,*claim,*reward);
+            if (!issued || *issued!=current->history.ordinary_issued) return false;
+            const auto reconstructed=numoneta::candidate::AdvanceVerifiedHistory(
+                previous->history,block,block.nBits,std::nullopt,*issued);
+            if (!reconstructed || *reconstructed!=current->history) return false;
             reward_eligibility = numoneta::candidate::MiningRewardEligibility(
                 *block.vtx[0], *reward, *recipient, *fees);
         }
