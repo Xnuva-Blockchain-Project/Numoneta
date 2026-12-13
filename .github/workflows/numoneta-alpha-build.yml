@@ -251,16 +251,29 @@ jobs:
           git rev-parse HEAD | tee evidence/native-test-source.txt
           cmake --build build --parallel 2 --target test_bitcoin 2>&1 | tee evidence/native-test-build.log
           test -x build/bin/test_bitcoin
-          build/bin/test_bitcoin --run_test=chain_tests/numoneta_equivalent_work_time --log_level=all --report_level=detailed 2>&1 | tee evidence/native-proof-regression.log
+          failures=0
+          if ! build/bin/test_bitcoin --run_test=chain_tests/numoneta_equivalent_work_time --log_level=all --report_level=detailed 2>&1 | tee evidence/native-proof-regression.log; then
+            failures=$((failures+1))
+          fi
           for case in numoneta_native_restitution numoneta_native_coinstake_input_boundary numoneta_proof_issuance_ledger numoneta_forward_maturity numoneta_selected_policy numoneta_hybrid_recovery_accounting numoneta_stake_eligibility_persistence numoneta_stake_transfer_recovery numoneta_reward_fee_reconstruction numoneta_mining_reward_fees_first numoneta_mining_claim_accounting numoneta_cumulative_mining_issuance; do
-            build/bin/test_bitcoin --run_test="coins_tests/$case" --log_level=test_suite --report_level=detailed 2>&1 | tee "evidence/$case.log"
+            if ! build/bin/test_bitcoin --run_test="coins_tests/$case" --log_level=test_suite --report_level=detailed 2>&1 | tee "evidence/$case.log"; then
+              failures=$((failures+1))
+            fi
           done
           ninja -C build -t targets all > evidence/ninja-targets.txt
           for source in headerssync p2p_headers_presync; do
             target="$(awk -v suffix="/${source}.cpp.o:" 'index($1, "/fuzz/CMakeFiles/fuzz.dir/") && substr($1,length($1)-length(suffix)+1)==suffix {sub(/:$/,"",$1); print $1}' evidence/ninja-targets.txt)"
-            test -n "$target"
-            ninja -C build -j2 "$target" 2>&1 | tee "evidence/fuzz-$source-compile.log"
+            if [[ -z "$target" ]]; then
+              printf 'FAIL: missing fuzz target %s\n' "$source" | tee "evidence/fuzz-$source-compile.log"
+              failures=$((failures+1))
+            elif ! ninja -C build -j2 "$target" 2>&1 | tee "evidence/fuzz-$source-compile.log"; then
+              failures=$((failures+1))
+            fi
           done
+          if (( failures != 0 )); then
+            printf 'FAIL: %s native qualification checks failed.\n' "$failures" | tee evidence/native-test-result.txt
+            exit 1
+          fi
           printf '%s\n' 'PASS: selected native regressions executed; both fuzz translation units compiled.' | tee evidence/native-test-result.txt
       - name: Collect qualification artifacts
         run: |
