@@ -17,10 +17,10 @@ BEGIN
             VALUE "CompanyName",        CLIENT_NAME " project"
             VALUE "FileDescription",    "bitcoin (Bitcoin wrapper executable that can call other executables)"
             VALUE "FileVersion",        CLIENT_VERSION_STRING
-            VALUE "InternalName",       "bitcoin"
+            VALUE "InternalName",       "numoneta"
             VALUE "LegalCopyright",     COPYRIGHT_STR
             VALUE "LegalTrademarks1",   "Distributed under the MIT software license, see the accompanying file COPYING or http://www.opensource.org/licenses/mit-license.php."
-            VALUE "OriginalFilename",   "bitcoin.exe"
+            VALUE "OriginalFilename",   "numoneta.exe"
             VALUE "ProductName",        "bitcoin"
             VALUE "ProductVersion",     CLIENT_VERSION_STRING
         END
