@@ -2,6 +2,7 @@
 #pragma once
 #include <numoneta/stake_kernel.h>
 #include <numoneta/hybrid_history_types.h>
+#include <numoneta/hybrid_record.h>
 #include <numoneta/stake_framing.h>
 #include <limits>
 
@@ -79,5 +80,33 @@ inline int CompareVerifiedHistory(const HybridHistory& a,const HybridHistory& b)
     if (a.height!=b.height) return a.height>b.height?1:-1;
     if (a.block!=b.block) return b.block<a.block?1:-1;
     return 0;
+}
+// Compare only exact, fully validated native records; never use header
+// work as a substitute for authenticated hybrid history.
+inline std::optional<int> CompareStoredHybrid(const CCoinsViewCache& view,
+    const CBlockIndex& a,const CBlockIndex& b)
+{
+    const auto read=[&](const CBlockIndex& index)->std::optional<HybridRecord> {
+        if (!index.phashBlock || !index.IsValid(BLOCK_VALID_SCRIPTS) ||
+            index.nHeight<historical::TIP_HEIGHT) return {};
+        const auto* anchor=index.GetAncestor(historical::TIP_HEIGHT);
+        if (!anchor || anchor->GetBlockHash()!=uint256{historical::TIP}) return {};
+        const auto record=view.GetHybridAt(index.GetBlockHash());
+        if (!record || !record->WellFormed() ||
+            record->history.block!=index.GetBlockHash() ||
+            record->history.height!=index.nHeight) return {};
+        if (index.nHeight>historical::TIP_HEIGHT) {
+            if (!index.pprev || record->parent!=index.pprev->GetBlockHash()) return {};
+            const auto prev=view.GetHybridAt(record->parent);
+            if (!prev || !record->Follows(*prev)) return {};
+            const auto& lane=DeclaresStake(index.nVersion)?record->history.stake:record->history.work;
+            if (lane.last_block!=record->history.block || lane.last_bits!=index.nBits ||
+                lane.last_time!=index.nTime) return {};
+        }
+        return record;
+    };
+    const auto left=read(a),right=read(b);
+    if (!left || !right) return {};
+    return CompareVerifiedHistory(left->history,right->history);
 }
 } // namespace numoneta::candidate
