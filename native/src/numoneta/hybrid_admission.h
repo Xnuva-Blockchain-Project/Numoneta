@@ -3,6 +3,7 @@
 #include <numoneta/stake_validation.h>
 #include <numoneta/hybrid_history.h>
 #include <numoneta/hybrid_record.h>
+#include <numoneta/hybrid_difficulty.h>
 
 namespace numoneta::candidate {
 // Held full-proof composition interface. The host must authenticate scripts,
@@ -21,7 +22,7 @@ inline HybridAdmission ComposeVerifiedHybrid(
     const Consensus::Params& params, const CBlockIndex& parent,
     const CCoinsViewCache& parent_view, const CBlockUndo& undo,
     const HybridRecord& parent_record, const StakeKernelPolicy& stake_policy,
-    uint32_t expected_bits, bool native_work_verified)
+    const HybridDifficulty& difficulty, bool native_work_verified)
 {
     using S=StakeAuthorization;
     const auto invalid=[] {return HybridAdmission{S::Invalid,{},{},0};};
@@ -38,7 +39,11 @@ inline HybridAdmission ComposeVerifiedHybrid(
         if (!saved || *saved!=parent_record) return {};
         const auto* boundary=parent.GetAncestor(historical::TIP_HEIGHT);
         if (!boundary || boundary->GetBlockHash()!=uint256{historical::TIP}) return {};
-        if (!expected_bits || block.nBits!=expected_bits ||
+        if (difficulty.work_limit!=params.powLimit || difficulty.stake_limit!=stake_policy.target_limit) return {};
+        const auto target=NextHybridBits(difficulty,parent_record,DeclaresStake(block.nVersion),stake_policy.minimum_eligible);
+        if (!target) return {};
+        const uint32_t expected_bits=*target;
+        if (block.nBits!=expected_bits ||
             block.hashPrevBlock!=parent.GetBlockHash() ||
             block.GetBlockTime()<=parent.GetMedianTimePast() ||
             block.vtx.empty() || undo.vtxundo.size()!=block.vtx.size()-1)
