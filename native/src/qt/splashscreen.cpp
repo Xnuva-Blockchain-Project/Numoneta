@@ -41,7 +41,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
 
     pixmap = QPixmap(pixelSize);
     pixmap.setDevicePixelRatio(dpr);
-    pixmap.fill(QColor(5, 13, 26));
+    pixmap.fill(QColor(29, 22, 17));
 
     const QString versionText =
         QString::fromStdString(FormatFullVersion());
@@ -67,7 +67,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
         titleFont.setBold(true);
 
         painter.setFont(titleFont);
-        painter.setPen(QColor(220, 231, 245));
+        painter.setPen(QColor(232, 211, 179));
 
         painter.drawText(
             QRect(40, 120, 880, 100),
@@ -90,7 +90,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
 
     painter.fillRect(
         statusPanel,
-        QColor(10, 17, 27, 255));
+        QColor(42, 30, 21, 255));
 
     QFont versionFont = QApplication::font();
     versionFont.setPixelSize(14);
@@ -108,7 +108,7 @@ SplashScreen::SplashScreen(const NetworkStyle* networkStyle)
     networkFont.setPixelSize(13);
 
     painter.setFont(networkFont);
-    painter.setPen(QColor(185, 205, 225));
+    painter.setPen(QColor(207, 173, 125));
 
     const QString displayedNetwork =
         networkText.isEmpty()
