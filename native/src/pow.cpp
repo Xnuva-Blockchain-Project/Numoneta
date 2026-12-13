@@ -182,7 +182,7 @@ unsigned int GetNextWorkRequired(
             if (!boundary || !boundary->phashBlock ||
                 boundary->GetBlockHash() != uint256{numoneta::historical::TIP}) return 0;
             if (pindexLast->nHeight==numoneta::historical::TIP_HEIGHT)
-                return numoneta::candidate::DeriveTarget(params.numoneta_forward_initial_bits,
+                return ::DeriveTarget(params.numoneta_forward_initial_bits,
                     params.numoneta_forward_pow_limit) ? params.numoneta_forward_initial_bits : 0;
             const auto* work=pindexLast->numoneta_last_work;
             const auto* anchor=pindexLast->numoneta_asert_anchor;
@@ -190,7 +190,7 @@ unsigned int GetNextWorkRequired(
                 params.numoneta_work_lane_spacing : params.numoneta_forward_spacing;
             if (!work || !anchor || !spacing || !params.numoneta_forward_half_life ||
                 work->numoneta_work_count<anchor->numoneta_work_count) return 0;
-            const auto target=numoneta::candidate::DeriveTarget(anchor->nBits,params.numoneta_forward_pow_limit);
+            const auto target=::DeriveTarget(anchor->nBits,params.numoneta_forward_pow_limit);
             if (!target || target->GetCompact()!=anchor->nBits) return 0;
             const int64_t distance=work->numoneta_work_count-anchor->numoneta_work_count;
             const int64_t elapsed=int64_t{work->nTime}-anchor->nTime+spacing;
