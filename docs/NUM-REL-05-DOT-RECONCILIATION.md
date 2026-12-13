@@ -18,9 +18,13 @@ This is lead-engineering source reconciliation, NOT independent sign-off or a qu
 | Wallet and producers | Native maturity integrated; protected preview/inventory now uses the same origin-based rule; pre-sign/pre-persist output/input readiness checks added. Complete normal runtime, staking producer lifecycle, desktop controls and operational acceptance remain open. |
 | Shield | Retain matched provider/codec and existing native adapters. Forward/custody holds remain in force. Historical reserved-output compatibility and activation/custody evidence pending. |
 | HRR | Deterministic allocation and shared preview retained. Native authenticated entitlement admission, durable overlap denial, exact credit and rollback remain open. No live claim or reserve minting. |
-| Parameters | Preserve approved monetary caps, six-phase schedule, proof allocations, maturity, target timings, Shield height/budget and ports. No reopened policy decisions. Owner-controlled development recipient script still absent; do not fabricate it. |
+| Parameters | Preserve approved monetary caps, six-phase schedule, proof allocations, maturity, target timings, Shield height/budget and ports. No reopened policy decisions. Owner-supplied development recipient resolved 13 December 2026: TBQoTp3BkcYmJn7TKUWTdSAkHoP2z6CPLN; Base58Check and exact P2PKH script independently matched. Forward activation and qualification remain pending. |
 | Release evidence | No claim of qualification at this checkpoint. Execute focused native Linux tests and compile affected fuzz targets at the completed exact candidate, then operational evidence and matching final distribution on all three platforms. |
 
 Build automation: 493b163 removed push-triggered cross-platform builds; use explicit targeted dispatch and one final three-platform matrix only. No new build started by this reconciliation.
 
 Overall: NO-GO to publish until remaining implementation and targeted evidence are complete and Dot has independently reviewed the exact candidate. No changes to live nodes, existing wallets, main or release tags.
+
+## Development treasury destination
+
+Owner supplied the public address and script from a locally generated encrypted secp256k1 key on 13 December 2026. The 25-byte P2PKH script is `76a9140fcf4aa8a4f973763624bc96d9d1e9bb2c2aff9a88ac`. Address checksum, network prefix 65, and script payload verified independently. No private material was requested or committed. The existing 5% issuance rule is unchanged; no live activation, payment, or build dispatch is implied.
