@@ -175,6 +175,11 @@ target_link_libraries(test_bitcoin
   $<TARGET_NAME_IF_EXISTS:USDT::headers>
 )
 
+# Native hybrid consensus tests directly consume the pinned shared PoS API.
+if(NUMONETA_FULL_CLIENT)
+  target_link_libraries(test_bitcoin xnuva::pos)
+endif()
+
 # Explicitly isolated shared-engine qualification; ordinary builds unchanged.
 if(DUPREZO_TEST_SHARED_RANDOMX)
   target_sources(test_bitcoin PRIVATE xnuva_shared_randomx_tests.cpp)
