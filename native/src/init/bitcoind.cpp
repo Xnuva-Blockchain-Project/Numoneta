@@ -18,7 +18,7 @@ using node::NodeContext;
 
 namespace init {
 namespace {
-const char* EXE_NAME = "xnuvad";
+const char* EXE_NAME = "numonetad";
 
 class BitcoindInit : public interfaces::Init
 {
