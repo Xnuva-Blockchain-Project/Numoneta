@@ -921,7 +921,15 @@ public:
     {
         xnuva::security::EnforceMainnetBlockProductionGuard(m_node, chainman());
         AddMerkleRootAndCoinbase(m_block_template->block, std::move(coinbase), version, timestamp, nonce);
-        return chainman().ProcessNewBlock(std::make_shared<const CBlock>(m_block_template->block), /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/nullptr);
+        const auto expected=m_block_template->block.hashPrevBlock;
+        const auto admission=[&] {
+            AssertLockHeld(cs_main);
+            const auto* tip=chainman().ActiveTip();
+            if (!tip || tip->GetBlockHash()!=expected || chainman().m_interrupt) return false;
+            return !xnuva::security::NumonetaRevivalBoundaryLocked(chainman()) ||
+                xnuva::security::NumonetaRevivalBootstrapReadyLocked(m_node,chainman());
+        };
+        return chainman().ProcessNewBlock(std::make_shared<const CBlock>(m_block_template->block), /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/nullptr,admission);
     }
 
     std::unique_ptr<BlockTemplate> waitNext(BlockWaitOptions options) override

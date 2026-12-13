@@ -2065,6 +2065,8 @@ void PeerManagerImpl::StartScheduledTasks(CScheduler& scheduler)
     // timer.
     static_assert(EXTRA_PEER_CHECK_INTERVAL < STALE_CHECK_INTERVAL, "peer eviction timer should be less than stale tip check timer");
     scheduler.scheduleEvery([this] { this->CheckForStaleTipAndEvictPeers(); }, std::chrono::seconds{EXTRA_PEER_CHECK_INTERVAL});
+    if (m_chainparams.GetConsensus().numoneta_historical && m_chainparams.GetConsensus().numoneta_forward)
+        scheduler.scheduleEvery([this] { m_chainman.RetryNumonetaDeferredBlock(); },std::chrono::seconds{2});
 
     // schedule next run for 10-15 minutes in the future
     const auto delta = 10min + FastRandomContext().randrange<std::chrono::milliseconds>(5min);

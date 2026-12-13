@@ -140,7 +140,7 @@ static RPCHelpMan getnetworkhashps()
     };
 }
 
-static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t& max_tries, std::shared_ptr<const CBlock>& block_out, bool process_new_block)
+static bool GenerateBlock(NodeContext& node,ChainstateManager& chainman, CBlock&& block, uint64_t& max_tries, std::shared_ptr<const CBlock>& block_out, bool process_new_block)
 {
     block_out.reset();
     block.hashMerkleRoot = BlockMerkleRoot(block);
@@ -288,11 +288,19 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
         return true;
     }
 
+    const auto expected=block_out->hashPrevBlock;
+    const auto admission=[&] {
+        AssertLockHeld(cs_main);
+        const auto* tip=chainman.ActiveTip();
+        if (!tip || tip->GetBlockHash()!=expected || chainman.m_interrupt) return false;
+        return !xnuva::security::NumonetaRevivalBoundaryLocked(chainman) ||
+            xnuva::security::NumonetaRevivalBootstrapReadyLocked(node,chainman);
+    };
     if (!chainman.ProcessNewBlock(
             block_out,
             /*force_processing=*/true,
             /*min_pow_checked=*/true,
-            nullptr)) {
+            nullptr,admission)) {
 
         throw JSONRPCError(
             RPC_INTERNAL_ERROR,
@@ -302,7 +310,7 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
     return true;
 }
 
-static UniValue generateBlocks(ChainstateManager& chainman, Mining& miner, const CScript& coinbase_output_script, int nGenerate, uint64_t nMaxTries)
+static UniValue generateBlocks(NodeContext& node,ChainstateManager& chainman, Mining& miner, const CScript& coinbase_output_script, int nGenerate, uint64_t nMaxTries)
 {
     UniValue blockHashes(UniValue::VARR);
     while (nGenerate > 0 && !chainman.m_interrupt) {
@@ -310,7 +318,7 @@ static UniValue generateBlocks(ChainstateManager& chainman, Mining& miner, const
         CHECK_NONFATAL(block_template);
 
         std::shared_ptr<const CBlock> block_out;
-        if (!GenerateBlock(chainman, block_template->getBlock(), nMaxTries, block_out, /*process_new_block=*/true)) {
+        if (!GenerateBlock(node,chainman, block_template->getBlock(), nMaxTries, block_out, /*process_new_block=*/true)) {
             break;
         }
 
@@ -390,7 +398,7 @@ static RPCHelpMan generatetodescriptor()
     Mining& miner = EnsureMining(node);
     ChainstateManager& chainman = EnsureChainman(node);
 
-    return generateBlocks(chainman, miner, coinbase_output_script, num_blocks, max_tries);
+    return generateBlocks(node,chainman, miner, coinbase_output_script, num_blocks, max_tries);
 },
     };
 }
@@ -438,7 +446,7 @@ static RPCHelpMan generatetoaddress()
 
     CScript coinbase_output_script = GetScriptForDestination(destination);
 
-    return generateBlocks(chainman, miner, coinbase_output_script, num_blocks, max_tries);
+    return generateBlocks(node,chainman, miner, coinbase_output_script, num_blocks, max_tries);
 },
     };
 }
@@ -537,7 +545,7 @@ static RPCHelpMan generateblock()
     std::shared_ptr<const CBlock> block_out;
     uint64_t max_tries{DEFAULT_MAX_TRIES};
 
-    if (!GenerateBlock(chainman, std::move(block), max_tries, block_out, process_new_block) || !block_out) {
+    if (!GenerateBlock(node,chainman, std::move(block), max_tries, block_out, process_new_block) || !block_out) {
         throw JSONRPCError(RPC_MISC_ERROR, "Failed to make block.");
     }
 
@@ -608,7 +616,11 @@ static RPCHelpMan getmininginfo()
     if (BlockAssembler::m_last_block_num_txs) obj.pushKV("currentblocktx", *BlockAssembler::m_last_block_num_txs);
     obj.pushKV("bits", strprintf("%08x", tip.nBits));
     obj.pushKV("difficulty", GetDifficulty(tip));
-    obj.pushKV("target", GetTarget(tip, chainman.GetConsensus().powLimit).GetHex());
+    const auto& tip_params=chainman.GetConsensus();
+    const auto& tip_limit=tip_params.numoneta_historical && tip_params.numoneta_forward &&
+        tip.nHeight>=numoneta::RANDOMX_ACTIVATION_HEIGHT ?
+        (numoneta::candidate::DeclaresStake(tip.nVersion)?tip_params.numoneta_stake_limit:tip_params.numoneta_forward_pow_limit):tip_params.powLimit;
+    obj.pushKV("target", GetTarget(tip, tip_limit).GetHex());
     obj.pushKV("networkhashps",    getnetworkhashps().HandleRequest(request));
     obj.pushKV("pooledtx", mempool.size());
     BlockAssembler::Options assembler_options;

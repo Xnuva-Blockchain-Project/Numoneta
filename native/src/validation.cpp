@@ -26,6 +26,7 @@
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <cuckoocache.h>
+#include <dbwrapper.h>
 #include <flatfile.h>
 #include <hash.h>
 #include <kernel/chainparams.h>
@@ -2067,6 +2068,7 @@ void Chainstate::InitCoinsCache(size_t cache_size_bytes)
 {
     AssertLockHeld(::cs_main);
     assert(m_coins_views != nullptr);
+    m_numoneta_branch_scratch.reset();
     m_coinstip_cache_size_bytes = cache_size_bytes;
     m_coins_views->InitCache();
 }
@@ -4699,88 +4701,276 @@ bool ContextualCheckBlock(const CBlock& block, BlockValidationState& state, cons
     return true;
 }
 
-// Adapt ASV-P06J.3D.2: use existing native undo, contextual validation
-// and a disposable CoinsViewOverlay. This does not admit new side branches,
-// introduce a stake proof type, change chain selection, or activate staking.
+// Bounded resumable scratch, adapted from Uminta's sliced branch service.
+// Unlike a complete genesis replay, this stores only the changes relative to
+// an exact authenticated active UTXO anchor. It is never flushed to chainstate.
+// A new active tip invalidates the anchor; rebuild from the new native view.
+class NumonetaBranchScratch final : public CCoinsViewBacked
+{
+    static constexpr uint64_t DISK_LIMIT=1024ULL*1024*1024;
+    CCoinsViewCache* const m_native;
+    const uint256 m_anchor;
+    uint256 m_cursor;
+    fs::path m_path;
+    std::unique_ptr<CDBWrapper> m_db;
+    const size_t m_cache_limit;
+
+    void CheckAnchor() const
+    {
+        AssertLockHeld(cs_main);
+        if (m_native->GetBestBlock()!=m_anchor)
+            throw std::runtime_error("Numoneta scratch anchor changed");
+    }
+
+    bool SpaceAvailable(uint64_t reserve) const
+    {
+        uint64_t used=0;
+        for (const auto& entry:fs::directory_iterator(m_path)) {
+            const auto status=entry.symlink_status();
+            if (!fs::is_regular_file(status) || fs::is_symlink(status)) return false;
+            const auto bytes=entry.file_size();
+            if (bytes>DISK_LIMIT-used) return false;
+            used+=bytes;
+        }
+        return reserve<=DISK_LIMIT-used && CheckDiskSpace(m_path,reserve);
+    }
+
+public:
+    uint256 target;
+    std::chrono::steady_clock::time_point lease_until{};
+    explicit NumonetaBranchScratch(CCoinsViewCache& native,const fs::path& datadir,size_t limit)
+        : CCoinsViewBacked(&native),m_native(&native),m_anchor(native.GetBestBlock()),
+          m_cursor(m_anchor),m_cache_limit(limit)
+    {
+        // Dedicated disposable directory. Refuse symlinks and unexpected
+        // file types. Never open or wipe the live coins database.
+        const fs::path root=datadir/"numoneta-branch-scratch-v1";
+        if (fs::is_symlink(fs::symlink_status(root)))
+            throw std::runtime_error("Numoneta scratch root is a symlink");
+        fs::create_directories(root);
+        m_path=root/"overlay";
+        if (fs::is_symlink(fs::symlink_status(m_path)))
+            throw std::runtime_error("Numoneta scratch path is a symlink");
+        fs::create_directories(m_path);
+        if (!SpaceAvailable(2*limit))
+            throw std::runtime_error("Numoneta scratch disk bound");
+        // Scratch is deliberately rebuilt after process restart or anchor
+        // change; no persisted checkpoint is treated as consensus evidence.
+        m_db=std::make_unique<CDBWrapper>(DBParams{.path=m_path,
+            .cache_bytes=limit/8,.memory_only=false,.wipe_data=true,.obfuscate=true});
+        m_db->Write(uint8_t{'B'},m_cursor,true);
+    }
+
+    bool Matches(CCoinsViewCache& native) const
+    {
+        return &native==m_native && native.GetBestBlock()==m_anchor;
+    }
+    uint256 GetBestBlock() const override { CheckAnchor(); return m_cursor; }
+    std::optional<numoneta::candidate::HybridRecord> GetHybridAt(const uint256& id) const override
+    {
+        CheckAnchor();
+        // Previously authenticated immutable records are already in native
+        // storage. Never invent or persist a conflicting branch record.
+        return m_native->GetHybridAt(id);
+    }
+    std::optional<Coin> PeekCoin(const COutPoint& point) const override
+    {
+        CheckAnchor();
+        const auto deleted=std::make_pair(uint8_t{'T'},point);
+        bool tombstone=false;
+        if (m_db->Read(deleted,tombstone)) {
+            if (!tombstone) throw std::runtime_error("Numoneta scratch invalid tombstone");
+            return {};
+        }
+        if (m_db->Exists(deleted)) throw std::runtime_error("Numoneta scratch unreadable tombstone");
+        const auto key=std::make_pair(uint8_t{'C'},point);
+        Coin coin;
+        if (m_db->Read(key,coin)) {
+            if (coin.IsSpent() || !coin.ValidStakeEligibility())
+                throw std::runtime_error("Numoneta scratch invalid coin");
+            return coin;
+        }
+        if (m_db->Exists(key)) throw std::runtime_error("Numoneta scratch unreadable coin");
+        return m_native->PeekCoin(point);
+    }
+    std::optional<Coin> GetCoin(const COutPoint& point) const override { return PeekCoin(point); }
+    bool HaveCoin(const COutPoint& point) const override { return PeekCoin(point).has_value(); }
+    void BatchWrite(CoinsViewCacheCursor& cursor,const uint256& next) override
+    {
+        CheckAnchor();
+        if (next.IsNull() || !SpaceAvailable(2*m_cache_limit))
+            throw std::runtime_error("Numoneta scratch disk bound");
+        if (cursor.hybrid_records)
+            for (const auto& [id,record]:*cursor.hybrid_records)
+                if (m_native->GetHybridAt(id)!=std::optional{record})
+                    throw std::runtime_error("Numoneta scratch record mismatch");
+        CDBBatch batch(*m_db);
+        for (auto it=cursor.Begin();it!=cursor.End();it=cursor.NextAndMaybeErase(*it)) {
+            if (!it->second.IsDirty()) continue;
+            const auto key=std::make_pair(uint8_t{'C'},it->first);
+            const auto deleted=std::make_pair(uint8_t{'T'},it->first);
+            if (it->second.coin.IsSpent()) {
+                batch.Erase(key);
+                batch.Write(deleted,true);
+            } else {
+                batch.Write(key,it->second.coin);
+                batch.Erase(deleted);
+            }
+            if (batch.ApproximateSize()>m_cache_limit/4)
+                throw std::runtime_error("Numoneta scratch batch bound");
+        }
+        batch.Write(uint8_t{'B'},next);
+        m_db->WriteBatch(batch,true);
+        m_cursor=next;
+        if (!SpaceAvailable(2*m_cache_limit))
+            throw std::runtime_error("Numoneta scratch disk reserve exhausted");
+    }
+};
+
+// Reconstruct the exact already validated parent. Short branches retain the
+// inexpensive disposable overlay. Longer branches checkpoint bounded slices
+// in a sparse disk overlay, preserving tombstones and the authenticated anchor.
 std::unique_ptr<CoinsViewOverlay> Chainstate::ReconstructNumonetaParentView(
-    const CBlockIndex& parent, size_t max_steps, size_t max_cache_bytes,
+    const CBlockIndex& parent,size_t max_steps,size_t max_cache_bytes,
     BlockValidationState& state)
 {
     AssertLockHeld(cs_main);
-    const auto unavailable = [&](const char* reason) {
+    const auto unavailable=[&](const char* reason) {
         state.Error(reason);
         return std::unique_ptr<CoinsViewOverlay>{};
     };
-    const auto* tip = m_chain.Tip();
+    const auto* tip=m_chain.Tip();
     if (!tip || !parent.phashBlock ||
-        m_blockman.LookupBlockIndex(parent.GetBlockHash()) != &parent ||
+        m_blockman.LookupBlockIndex(parent.GetBlockHash())!=&parent ||
         !parent.IsValid(BLOCK_VALID_SCRIPTS) ||
-        CoinsTip().GetBestBlock() != tip->GetBlockHash()) {
+        CoinsTip().GetBestBlock()!=tip->GetBlockHash() || !max_steps || !max_cache_bytes)
         return unavailable("Numoneta: authenticated parent context unavailable");
-    }
-    const auto* fork = m_chain.FindFork(&parent);
-    if (!fork || !fork->IsValid(BLOCK_VALID_SCRIPTS)) {
+    const auto* fork=m_chain.FindFork(&parent);
+    if (!fork || !fork->IsValid(BLOCK_VALID_SCRIPTS) ||
+        fork->nHeight<numoneta::historical::TIP_HEIGHT)
         return unavailable("Numoneta: authenticated fork context unavailable");
-    }
-    const size_t rollback = static_cast<size_t>(tip->nHeight - fork->nHeight);
-    const size_t replay = static_cast<size_t>(parent.nHeight - fork->nHeight);
-    if (rollback > max_steps || replay > max_steps - rollback) {
-        return unavailable("Numoneta: parent reconstruction step budget exhausted");
-    }
-    auto view = std::make_unique<CoinsViewOverlay>(&CoinsTip());
-    for (const auto* p = tip; p != fork; p = p->pprev) {
-        if (!p->pprev || (p->nStatus & BLOCK_HAVE_MASK) != BLOCK_HAVE_MASK ||
-            view->GetBestBlock() != p->GetBlockHash()) {
-            return unavailable("Numoneta: parent reconstruction undo unavailable");
-        }
+    const auto* boundary=parent.GetAncestor(numoneta::historical::TIP_HEIGHT);
+    if (!boundary || boundary->GetBlockHash()!=uint256{numoneta::historical::TIP})
+        return unavailable("Numoneta: branch boundary mismatch");
+    if (&parent==tip) return std::make_unique<CoinsViewOverlay>(&CoinsTip());
+
+    const auto disconnect=[&](const CBlockIndex& index,CCoinsViewCache& view) {
+        if (!index.pprev || (index.nStatus&BLOCK_HAVE_MASK)!=BLOCK_HAVE_MASK ||
+            view.GetBestBlock()!=index.GetBlockHash()) return false;
         CBlock block;
-        if (!m_blockman.ReadBlock(block, *p) || block.GetHash() != p->GetBlockHash() ||
-            DisconnectBlock(block, p, *view) != DISCONNECT_OK) {
-            return unavailable("Numoneta: parent reconstruction undo failed");
-        }
-        if (view->DynamicMemoryUsage() > max_cache_bytes) {
-            return unavailable("Numoneta: parent reconstruction cache budget exhausted");
-        }
-    }
-    std::vector<const CBlockIndex*> path;
-    path.reserve(replay);
-    for (const auto* p = &parent; p != fork; p = p->pprev) path.push_back(p);
-    for (auto it = path.rbegin(); it != path.rend(); ++it) {
-        const auto& index = **it;
+        return m_blockman.ReadBlock(block,index) && block.GetHash()==index.GetBlockHash() &&
+            DisconnectBlock(block,&index,view)==DISCONNECT_OK;
+    };
+    const auto connect=[&](const CBlockIndex& index,CCoinsViewCache& view) {
         if (!index.pprev || !index.IsValid(BLOCK_VALID_SCRIPTS) ||
-            !(index.nStatus & BLOCK_HAVE_DATA) ||
-            view->GetBestBlock() != index.pprev->GetBlockHash()) {
-            return unavailable("Numoneta: authenticated side-branch replay data unavailable");
-        }
+            (index.nStatus&BLOCK_HAVE_MASK)!=BLOCK_HAVE_MASK ||
+            view.GetBestBlock()!=index.pprev->GetBlockHash()) return false;
         CBlock block;
-        if (!m_blockman.ReadBlock(block, index) || block.GetHash() != index.GetBlockHash()) {
-            return unavailable("Numoneta: side-branch replay identity mismatch");
-        }
+        CBlockUndo expected,actual;
+        if (!m_blockman.ReadBlock(block,index) || block.GetHash()!=index.GetBlockHash() ||
+            !m_blockman.ReadBlockUndo(expected,index)) return false;
         BlockValidationState replay_state;
-        if (!CheckBlock(block, replay_state, m_chainman.GetConsensus(), true, true) ||
-            !ContextualCheckBlockHeader(block, replay_state, m_blockman, m_chainman, index.pprev, true) ||
-            !ContextualCheckBlock(block, replay_state, m_chainman, index.pprev)) {
-            return unavailable("Numoneta: stored side-branch validation failed");
-        }
+        const auto& params=m_chainman.GetConsensus();
+        if (!CheckBlock(block,replay_state,params,true,true) ||
+            !ContextualCheckBlockHeader(block,replay_state,m_blockman,m_chainman,index.pprev,true) ||
+            !ContextualCheckBlock(block,replay_state,m_chainman,index.pprev)) return false;
         CBlockIndex scratch{block};
-        const uint256 hash = block.GetHash();
-        scratch.phashBlock = &hash;
-        scratch.pprev = index.pprev;
-        scratch.nHeight = index.nHeight;
-        scratch.nChainWork = index.nChainWork;
+        const uint256 hash=block.GetHash();
+        scratch.phashBlock=&hash;
+        scratch.pprev=index.pprev;
+        scratch.nHeight=index.nHeight;
+        scratch.nChainWork=index.nChainWork;
         scratch.BuildSkip();
-        if (!ConnectBlock(block, replay_state, &scratch, *view, /*fJustCheck=*/true)) {
-            return unavailable("Numoneta: stored side-branch connection failed");
+        BuildNumonetaWorkHistory(scratch,params);
+        if (!ConnectBlock(block,replay_state,&scratch,view,true,&actual) ||
+            (HashWriter{}<<actual).GetHash()!=(HashWriter{}<<expected).GetHash()) return false;
+        view.SetBestBlock(hash);
+        const auto authoritative=CoinsTip().GetHybridAt(hash);
+        return authoritative && view.GetHybridAt(hash)==authoritative;
+    };
+    const size_t rollback=tip->nHeight-fork->nHeight;
+    const size_t replay=parent.nHeight-fork->nHeight;
+    const auto id=parent.GetBlockHash();
+    if (m_numoneta_branch_scratch && !m_numoneta_branch_scratch->Matches(CoinsTip()))
+        m_numoneta_branch_scratch.reset();
+    const bool continuing=m_numoneta_branch_scratch && m_numoneta_branch_scratch->target==id;
+    if (!continuing && rollback<=max_steps && replay<=max_steps-rollback) {
+        auto view=std::make_unique<CoinsViewOverlay>(&CoinsTip());
+        bool fit=true;
+        for (const auto* p=tip;p!=fork;p=p->pprev) {
+            if (m_chainman.m_interrupt || !disconnect(*p,*view))
+                return unavailable("Numoneta: parent reconstruction undo failed");
+            if (view->DynamicMemoryUsage()>max_cache_bytes) {fit=false;break;}
         }
-        view->SetBestBlock(hash);
-        if (view->DynamicMemoryUsage() > max_cache_bytes) {
-            return unavailable("Numoneta: parent reconstruction cache budget exhausted");
+        if (fit) {
+            for (int height=fork->nHeight+1;height<=parent.nHeight;++height) {
+                const auto* next=parent.GetAncestor(height);
+                if (m_chainman.m_interrupt || !next || !connect(*next,*view))
+                    return unavailable("Numoneta: stored side-branch connection failed");
+                if (view->DynamicMemoryUsage()>max_cache_bytes) {fit=false;break;}
+            }
         }
+        if (fit && view->GetBestBlock()==id) return view;
+        // Release the failed in-memory attempt before using the disk service.
     }
-    if (view->GetBestBlock() != parent.GetBlockHash() || view->DynamicMemoryUsage() > max_cache_bytes) {
-        return unavailable("Numoneta: reconstructed parent view mismatch or budget exhausted");
+    const auto now=std::chrono::steady_clock::now();
+    if (m_numoneta_branch_scratch && !m_numoneta_branch_scratch->target.IsNull() &&
+        m_numoneta_branch_scratch->target!=id && now<m_numoneta_branch_scratch->lease_until)
+        return unavailable("Numoneta: branch scratch occupied");
+    if (now<m_numoneta_scratch_next_slice)
+        return unavailable("Numoneta: branch scratch slice deferred");
+    // One service, not one disk cache per peer. Rate-limit every slice.
+    struct Cooldown {
+        std::chrono::steady_clock::time_point& next;
+        ~Cooldown(){next=std::chrono::steady_clock::now()+std::chrono::seconds{2};}
+    } cooldown{m_numoneta_scratch_next_slice};
+    try {
+        if (!m_numoneta_branch_scratch)
+            m_numoneta_branch_scratch=std::make_shared<NumonetaBranchScratch>(
+                CoinsTip(),m_chainman.m_options.datadir,max_cache_bytes);
+        auto& disk=*m_numoneta_branch_scratch;
+        disk.target=id;
+        disk.lease_until=now+std::chrono::minutes{5};
+        const auto* cursor=m_blockman.LookupBlockIndex(disk.GetBestBlock());
+        if (!cursor || !cursor->IsValid(BLOCK_VALID_SCRIPTS))
+            throw std::runtime_error("Numoneta scratch cursor unavailable");
+        const auto* common=LastCommonAncestor(cursor,&parent);
+        if (!common || common->nHeight<numoneta::historical::TIP_HEIGHT)
+            throw std::runtime_error("Numoneta scratch common boundary unavailable");
+        for (size_t step=0;step<max_steps && cursor!=&parent;++step) {
+            if (m_chainman.m_interrupt) return unavailable("Numoneta scratch interrupted");
+            CoinsViewOverlay view(&disk);
+            if (cursor!=common && cursor->nHeight>common->nHeight &&
+                (cursor->nHeight>parent.nHeight || cursor!=parent.GetAncestor(cursor->nHeight))) {
+                if (!disconnect(*cursor,view)) throw std::runtime_error("Numoneta scratch undo failed");
+                cursor=cursor->pprev;
+            } else {
+                const auto* next=parent.GetAncestor(cursor->nHeight+1);
+                if (!next || next->pprev!=cursor || !connect(*next,view))
+                    throw std::runtime_error("Numoneta scratch replay failed");
+                cursor=next;
+            }
+            // Per-block memory bound includes headroom for the disk cache
+            // and write batch. Only completed authenticated steps are saved.
+            if (view.DynamicMemoryUsage()>max_cache_bytes/2 ||
+                view.GetBestBlock()!=cursor->GetBlockHash())
+                throw std::runtime_error("Numoneta scratch step cache bound");
+            view.Flush();
+            if (disk.GetBestBlock()!=cursor->GetBlockHash())
+                throw std::runtime_error("Numoneta scratch checkpoint mismatch");
+            disk.lease_until=std::chrono::steady_clock::now()+std::chrono::minutes{5};
+        }
+        if (cursor!=&parent) {
+            LogInfo("Numoneta branch scratch checkpoint height=%d target=%d",cursor->nHeight,parent.nHeight);
+            return unavailable("Numoneta: branch scratch slice deferred");
+        }
+        disk.target.SetNull();
+        return std::make_unique<CoinsViewOverlay>(&disk);
+    } catch (const std::exception& e) {
+        LogError("Numoneta branch scratch unavailable: %s",e.what());
+        m_numoneta_branch_scratch.reset();
+        return unavailable("Numoneta: branch scratch unavailable");
     }
-    return view;
 }
 
 bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValidationState& state, CBlockIndex** ppindex, bool min_pow_checked)
@@ -5101,6 +5291,12 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
             ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, min_pow_checked,local_admission);
         }
         if (!ret) {
+            // Retain only a proof-checked full candidate that reached the
+            // bounded branch service. Never retain a revoked local producer.
+            if (!local_admission && state.IsError() &&
+                state.GetRejectReason()=="Numoneta: branch scratch slice deferred" &&
+                (!m_numoneta_deferred_block || m_numoneta_deferred_block->GetHash()==block->GetHash()))
+                m_numoneta_deferred_block=block;
             if (m_options.signals) {
                 m_options.signals->BlockChecked(block, state);
             }
@@ -5125,6 +5321,24 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
      }
 
     return true;
+}
+
+void ChainstateManager::RetryNumonetaDeferredBlock()
+{
+    std::shared_ptr<const CBlock> block;
+    {
+        LOCK(cs_main);
+        if (m_interrupt || m_blockman.LoadingBlocks() || m_numoneta_retry_active ||
+            !m_numoneta_deferred_block) return;
+        m_numoneta_retry_active=true;
+        block=std::move(m_numoneta_deferred_block);
+    }
+    // ProcessNewBlock owns cs_main and activation locking. A further slice
+    // deferral requeues the same block; a real rejection does not.
+    try { ProcessNewBlock(block,true,true,nullptr); }
+    catch (const std::exception& e) { LogError("Numoneta deferred branch: %s",e.what()); }
+    LOCK(cs_main);
+    m_numoneta_retry_active=false;
 }
 
 MempoolAcceptResult ChainstateManager::ProcessTransaction(const CTransactionRef& tx, bool test_accept)

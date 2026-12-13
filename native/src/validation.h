@@ -53,6 +53,7 @@
 #include <vector>
 
 class Chainstate;
+class NumonetaBranchScratch;
 class CTxMemPool;
 class ChainstateManager;
 struct ChainTxData;
@@ -569,6 +570,9 @@ protected:
 
     //! Manages the UTXO set, which is a reflection of the contents of `m_chain`.
     std::unique_ptr<CoinsViews> m_coins_views;
+    // One local scratch service; never a second active chainstate.
+    std::shared_ptr<NumonetaBranchScratch> m_numoneta_branch_scratch GUARDED_BY(cs_main);
+    std::chrono::steady_clock::time_point m_numoneta_scratch_next_slice GUARDED_BY(cs_main){};
 
     //! Cached result of LookupBlockIndex(*m_from_snapshot_blockhash)
     mutable const CBlockIndex* m_cached_snapshot_base GUARDED_BY(::cs_main){nullptr};
@@ -718,7 +722,7 @@ public:
     }
 
     //! Destructs all objects related to accessing the UTXO set.
-    void ResetCoinsViews() { m_coins_views.reset(); }
+    void ResetCoinsViews() { m_numoneta_branch_scratch.reset(); m_coins_views.reset(); }
 
     //! The cache size of the on-disk coins view.
     size_t m_coinsdb_cache_size_bytes{0};
@@ -1057,6 +1061,10 @@ public:
     // manifest ID may occupy one slot; never a payment/consensus authority.
     // In-memory only; claimants can resubmit after restart without expiry.
     std::map<uint256,std::vector<unsigned char>> m_numoneta_restitution_pending GUARDED_BY(cs_main);
+    // At most one proof-checked full block awaiting a bounded local slice.
+    std::shared_ptr<const CBlock> m_numoneta_deferred_block GUARDED_BY(cs_main);
+    bool m_numoneta_retry_active GUARDED_BY(cs_main){false};
+    void RetryNumonetaDeferredBlock() LOCKS_EXCLUDED(cs_main);
 
     /**
      * Whether initial block download (IBD) is ongoing.

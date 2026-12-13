@@ -224,8 +224,17 @@ public:
         }
         // The local proof was independently checked above. The existing
         // ProcessNewBlock path still performs contextual consensus validation.
+        const auto expected=block.hashPrevBlock;
+        const auto admission=[&] {
+            AssertLockHeld(cs_main);
+            const auto* tip=chain.ActiveChain().Tip();
+            if (stop.stop_requested() || chain.m_interrupt || !tip || tip->GetBlockHash()!=expected) return false;
+            if (xnuva::security::NumonetaRevivalBoundaryLocked(chain))
+                return xnuva::security::NumonetaRevivalBootstrapReadyLocked(context,chain);
+            return true;
+        };
         if (!chain.ProcessNewBlock(std::make_shared<const CBlock>(std::move(block)),
-                                   /*force_processing=*/true, /*min_pow_checked=*/true, nullptr))
+                                   /*force_processing=*/true, /*min_pow_checked=*/true, nullptr,admission))
             return Submission::rejected;
         LOCK(cs_main);
         auto* tip=chain.ActiveChain().Tip();
