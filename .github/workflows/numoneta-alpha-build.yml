@@ -315,10 +315,103 @@ jobs:
           path: numoneta-qualification-*.tar.gz
           if-no-files-found: error
           retention-days: 7
+      - name: Relocate macOS application and verify native startup
+        if: matrix.platform == 'macos-arm64'
+        run: |
+          set -euxo pipefail
+          python3 programme/release/package-macos.py qualification evidence/packages.txt portable/Numoneta.app evidence
+          DEST="$(mktemp -d "$RUNNER_TEMP/numoneta-relocated.XXXXXX")"
+          ditto portable/Numoneta.app "$DEST/Numoneta.app"
+          APP="$DEST/Numoneta.app"
+          codesign --verify --deep --strict "$APP"
+          mkdir "$DEST/home"
+          for name in numonetad numoneta-cli numoneta-wallet numoneta-qt; do
+            env -i HOME="$DEST/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin DYLD_PRINT_LIBRARIES=1 QT_QPA_PLATFORM=cocoa "$APP/Contents/MacOS/$name" --version > "evidence/$name-relocated-version.txt" 2> "evidence/$name-loaded-libraries.txt"
+            test -s "evidence/$name-relocated-version.txt"
+            test -s "evidence/$name-loaded-libraries.txt"
+            if grep -E '/opt/homebrew/|/usr/local/|/Users/runner/work/_temp/numoneta-(openssl|capnp)' "evidence/$name-loaded-libraries.txt"; then exit 1; fi
+          done
+          grep -F "$APP/Contents/PlugIns/platforms/libqcocoa.dylib" evidence/numoneta-qt-loaded-libraries.txt
+          mkdir portable-output
+          ditto -c -k --sequesterRsrc --keepParent "$APP" portable-output/numoneta-macos-arm64-portable.zip
+          CHECK="$(mktemp -d "$RUNNER_TEMP/numoneta-archive-check.XXXXXX")"
+          ditto -x -k portable-output/numoneta-macos-arm64-portable.zip "$CHECK"
+          codesign --verify --deep --strict --verbose=2 "$CHECK/Numoneta.app"
+          (cd "$CHECK/Numoneta.app"; shasum -a 256 -c "$GITHUB_WORKSPACE/evidence/packaged-mach-o-SHA256SUMS")
+          (cd portable-output; shasum -a 256 numoneta-macos-arm64-portable.zip > SHA256SUMS)
+          cp portable-output/SHA256SUMS evidence/portable-archive-SHA256SUMS
+          (cd qualification; shasum -a 256 -c SHA256SUMS)
+      - name: Upload macOS portable qualification package
+        if: matrix.platform == 'macos-arm64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: numoneta-portable-macos-arm64
+          path: portable-output/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Native Ubuntu executable smoke
+        if: matrix.platform == 'ubuntu-x86_64'
+        run: |
+          set -euxo pipefail
+          qualification/numoneta-wallet --version | tee evidence/wallet-version.txt
+          QT_QPA_PLATFORM=offscreen qualification/numoneta-qt --version | tee evidence/gui-version.txt
       - name: Upload engineering evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: numoneta-evidence-${{ matrix.platform }}
           path: evidence/
+          retention-days: 14
+
+  windows-native-smoke:
+    needs: build
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'windows-and-macos' || inputs.platform == 'windows-x86_64' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Retrieve exact workflow artifacts
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name numoneta-qualification-windows-x86_64 --dir download
+          if ($LASTEXITCODE -ne 0) { throw 'Binary download failed' }
+          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name numoneta-evidence-windows-x86_64 --dir build-evidence
+          if ($LASTEXITCODE -ne 0) { throw 'Evidence download failed' }
+          if ((Get-Content build-evidence/source-sha.txt -Raw).Trim() -ne $env:SOURCE_SHA) { throw 'Source SHA mismatch' }
+          tar -xzf download/numoneta-qualification-windows-x86_64.tar.gz
+          if ($LASTEXITCODE -ne 0) { throw 'Archive extraction failed' }
+          New-Item -ItemType Directory -Path native-evidence | Out-Null
+          $env:SOURCE_SHA | Set-Content native-evidence/source-sha.txt
+          $env:PROCESSOR_ARCHITECTURE | Set-Content native-evidence/architecture.txt
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Unexpected runtime architecture' }
+          $expected = @{}
+          foreach ($line in Get-Content qualification/SHA256SUMS) {
+            if ($line -notmatch '^([a-fA-F0-9]{64})  (numoneta(?:d|-cli|-qt|-wallet)\.exe)$') { throw "Invalid manifest entry: $line" }
+            if ($expected.ContainsKey($Matches[2])) { throw 'Duplicate checksum entry' }
+            $expected[$Matches[2]] = $Matches[1].ToLowerInvariant()
+          }
+          if ($expected.Count -ne 4) { throw 'Incomplete executable manifest' }
+          foreach ($name in @('numonetad','numoneta-cli','numoneta-qt','numoneta-wallet')) {
+            $exe = (Resolve-Path "qualification/$name.exe").Path
+            $actual = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected["$name.exe"]) { throw "Hash mismatch: $name" }
+            "$actual  $name.exe" | Add-Content native-evidence/SHA256SUMS
+            $proc = Start-Process -FilePath $exe -ArgumentList '--version' -PassThru -RedirectStandardOutput "native-evidence/$name.stdout.txt" -RedirectStandardError "native-evidence/$name.stderr.txt"
+            if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; throw "Startup timed out: $name" }
+            "$name exit=$($proc.ExitCode)" | Add-Content native-evidence/runtime.txt
+            if ($proc.ExitCode -ne 0) { throw "Native startup failed: $name ($($proc.ExitCode))" }
+          }
+      - name: Upload native Windows evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: numoneta-native-windows-smoke
+          path: native-evidence/
+          if-no-files-found: warn
           retention-days: 14
