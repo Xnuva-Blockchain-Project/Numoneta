@@ -4,9 +4,40 @@
 #include <numoneta/stake_accounting.h>
 #include <numoneta/stake_framing.h>
 #include <consensus/validation.h>
+#include <consensus/tx_check.h>
+#include <consensus/consensus.h>
 #include <limits>
 
 namespace numoneta::candidate {
+// Block-position-1 coinstake only. This is a narrow amount-check exception,
+// not a transaction admission rule: full proof, fees, principal and subsidy
+// MUST be authenticated by ComposeVerifiedHybrid before committing coins.
+// Ordinary CheckTxInputs remains mandatory for mempool and all other txs.
+inline bool CheckNativeCoinstakeInputs(const CTransaction& stake,
+    const CCoinsViewCache& inputs,int height,CAmount amount_limit,
+    const StakeKernelPolicy& policy,TxValidationState& state)
+{
+    const auto invalid=[&](const char* reason) {
+        return state.Invalid(TxValidationResult::TX_CONSENSUS,reason);
+    };
+    if (height<=RANDOMX_ACTIVATION_HEIGHT || stake.IsCoinBase() ||
+        stake.vin.size()!=1 || stake.vout.size()<3 || stake.vout.size()>4 ||
+        !policy.maturity_blocks || policy.minimum_eligible<=0)
+        return invalid("numt-bad-coinstake-shape");
+    const auto principal=inputs.GetCoin(stake.vin[0].prevout);
+    if (!principal || principal->IsSpent() || !principal->ValidStakeEligibility() ||
+        principal->nHeight<RANDOMX_ACTIVATION_HEIGHT ||
+        int64_t{height}-principal->nHeight<policy.maturity_blocks ||
+        principal->stake_eligible<policy.minimum_eligible ||
+        principal->out.nValue<=0 || principal->out.nValue>amount_limit ||
+        (principal->IsCoinBase() && !CoinbaseMature(true,principal->nHeight,height)))
+        return invalid("numt-ineligible-coinstake-principal");
+    if (stake.vout[0].nValue!=0 || !stake.vout[0].scriptPubKey.IsUnspendable() ||
+        stake.vout[1]!=principal->out)
+        return invalid("numt-coinstake-principal-mismatch");
+    return CheckTransactionAmounts(stake,state,amount_limit);
+}
+
 // Isolated composition interface, not live consensus. The host must first
 // authenticate ordinary transaction inputs, scripts and undo, full witness
 // commitment, branch-local issuance/modifier/target and cumulative Shield

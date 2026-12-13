@@ -11,6 +11,7 @@
 #include <numoneta/forward_policy.h>
 #include <numoneta/eligibility_policy.h>
 #include <numoneta/hybrid_history.h>
+#include <numoneta/hybrid_admission.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 
@@ -2624,6 +2625,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return state.Error("numoneta-shield-witness-prerequisite");
         script_check_reason = "Numoneta mandatory Shield verification";
     }
+    const bool forward_stake=IsForwardStake(block.nVersion,pindex->nHeight,shield_params);
+    if (forward_stake) script_check_reason="Numoneta mandatory stake verification";
     const bool fScriptChecks{!!script_check_reason};
 #ifdef NUMONETA_NATIVE_SHIELD
     std::optional<profundus::core_adapter::CandidateBlockSession> protected_session;
@@ -2654,6 +2657,36 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         m_last_script_check_reason_logged = script_check_reason;
     }
 
+    // Cache the actual kernel principal before applying any transaction. The
+    // overlay is never flushed, and is used only for the detached stake
+    // authorization. The ordinary script checks use the native mutable view.
+    std::optional<numoneta::candidate::StakeKernelPolicy> stake_policy;
+    std::optional<numoneta::candidate::HybridDifficulty> hybrid_difficulty;
+    std::optional<CoinsViewOverlay> stake_parent;
+    if (forward_stake) {
+        stake_policy=numoneta::candidate::ConfiguredStakePolicy(shield_params);
+        hybrid_difficulty=numoneta::candidate::ConfiguredHybridDifficulty(shield_params);
+        if (!stake_policy || !hybrid_difficulty || !pindex->pprev)
+            return state.Error("Numoneta staking profile unavailable");
+        if (block.vtx.size()<2 || block.vtx[1]->vin.size()!=1 ||
+            block.stake_signature.empty() ||
+            block.stake_signature.size()>numoneta::candidate::PROTECTED_STAKE_WITNESS_BYTES)
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-bad-stake-envelope");
+        stake_parent.emplace(&view);
+        stake_parent->SetBestBlock(pindex->pprev->GetBlockHash());
+        const auto& point=block.vtx[1]->vin[0].prevout;
+        if (!stake_parent->GetCoin(point))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-missing-stake-principal");
+        // Newly created coinstake outputs cannot be consumed before the
+        // complete block-wide fee/provenance calculation has authenticated
+        // them. No provisional issuance can fund another tx in this block.
+        const auto stake_id=block.vtx[1]->GetHash();
+        for (size_t i=2;i<block.vtx.size();++i)
+            for (const auto& in:block.vtx[i]->vin)
+                if (in.prevout.hash==stake_id)
+                    return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-intrablock-coinstake-spend");
+    }
+
     CBlockUndo blockundo;
 
     // Precomputed transaction data pointers must not be invalidated
@@ -2681,8 +2714,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         {
             CAmount txfee = 0;
             TxValidationState tx_state;
-            if (!Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, amount_limit,
-                    params.GetConsensus().numoneta_historical && params.GetConsensus().numoneta_forward)) {
+            const bool input_ok=forward_stake && i==1 ?
+                numoneta::candidate::CheckNativeCoinstakeInputs(tx,view,pindex->nHeight,amount_limit,*stake_policy,tx_state) :
+                Consensus::CheckTxInputs(tx, tx_state, view, pindex->nHeight, txfee, amount_limit,
+                    params.GetConsensus().numoneta_historical && params.GetConsensus().numoneta_forward);
+            if (!input_ok) {
                 // Any transaction validation failure in ConnectBlock is a block consensus failure
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,
                               tx_state.GetRejectReason(),
@@ -2763,7 +2799,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             blockundo.vtxundo.emplace_back();
         }
         const auto& provenance_params = params.GetConsensus();
-        if (i > 0 && provenance_params.numoneta_historical &&
+        if (forward_stake && i==1) {
+            // No spendable eligibility yet. The fully verified proof below
+            // replaces these outputs with exact principal and reward values.
+            UpdateCoins(tx,view,blockundo.vtxundo.back(),pindex->nHeight);
+        } else if (i > 0 && provenance_params.numoneta_historical &&
             provenance_params.numoneta_forward &&
             pindex->nHeight > numoneta::historical::TIP_HEIGHT) {
             if (!UpdateCoinsWithEligibility(tx, view, blockundo.vtxundo.back(), pindex->nHeight)) {
@@ -2796,7 +2836,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return state.Error("Numoneta historical hybrid anchor unavailable");
     }
 
-    if (state.IsValid() && monetary_params.numoneta_historical &&
+    if (state.IsValid() && !forward_stake && monetary_params.numoneta_historical &&
         pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
         const auto reconstructed_fees = numoneta::candidate::FeesFromUndo(block, blockundo);
         if (!reconstructed_fees || *reconstructed_fees != nFees) {
@@ -2845,12 +2885,32 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_verify),
              Ticks<MillisecondsDouble>(m_chainman.time_verify) / m_chainman.num_blocks_total);
 
-    // Record only the existing contextual PoW path. The candidate hybrid
-    // target and detached stake proof require a separate consensus transition.
-    if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
+    // Native stake admission shares the existing complete authenticated
+    // proof engine. Header declarations alone never stage a ledger record.
+    if (forward_stake) {
+        const auto previous=view.GetHybridAt(pindex->pprev->GetBlockHash());
+        if (!previous || previous->history.proven_work!=pindex->pprev->nChainWork)
+            return state.Error("Numoneta stake parent history unavailable");
+        const auto fees=numoneta::candidate::FeesFromUndo(block,blockundo,2);
+        if (!fees || *fees!=nFees)
+            return state.Error("Numoneta stake fee provenance mismatch");
+        const auto signature=std::span<const unsigned char>(
+            reinterpret_cast<const unsigned char*>(block.stake_signature.data()),block.stake_signature.size());
+        const auto verified=numoneta::candidate::ComposeVerifiedHybrid(block,signature,
+            monetary_params,*pindex->pprev,*stake_parent,blockundo,*previous,
+            *stake_policy,*hybrid_difficulty,false);
+        using S=numoneta::candidate::StakeAuthorization;
+        if (verified.status==S::Invalid)
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-stake-proof");
+        if (verified.status!=S::Valid || !verified.record || verified.reward_index!=1 ||
+            verified.record->history.proven_work!=pindex->nChainWork ||
+            !view.StageHybrid(*verified.record))
+            return state.Error("Numoneta authenticated stake transition unavailable");
+        AddCoins(view,*block.vtx[1],pindex->nHeight,true,verified.eligibility);
+    } else if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
         pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
         if (numoneta::candidate::DeclaresStake(block.nVersion))
-            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-stake-not-active");
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-stake-profile-mismatch");
         const auto previous=view.GetHybridAt(pindex->pprev->GetBlockHash());
         const auto recipient=numoneta::candidate::DevelopmentScript(monetary_params);
         const auto reward=previous && recipient ?

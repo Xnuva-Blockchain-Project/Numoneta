@@ -8,6 +8,7 @@
 #include <numoneta/eligibility_policy.h>
 #include <numoneta/restitution_allocation.h>
 #include <numoneta/hybrid_history.h>
+#include <numoneta/stake_validation.h>
 #include <consensus/merkle.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_verify.h>
@@ -763,6 +764,37 @@ BOOST_AUTO_TEST_CASE(numoneta_selected_policy)
     BOOST_CHECK_EQUAL(apportioned->at(c),3);
     BOOST_CHECK(!AllocateRestitutionManifest({{uint256{},1}},10));
     BOOST_CHECK(!AllocateRestitutionManifest({{a,-1}},10));
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_native_coinstake_input_boundary)
+{
+    using namespace numoneta::candidate;
+    constexpr int h=numoneta::RANDOMX_ACTIVATION_HEIGHT;
+    const CScript script=CScript{} << OP_TRUE;
+    const CScript marker=CScript{} << OP_RETURN;
+    const COutPoint point{Txid::FromUint256(uint256{22}),0};
+    CCoinsView base;
+    CCoinsViewCache coins{&base};
+    Coin principal{CTxOut{200000000,script},h,true};
+    principal.stake_eligible=100000000;
+    coins.AddCoin(point,Coin{principal},false);
+    CMutableTransaction stake;
+    stake.vin.emplace_back(point);
+    stake.vout={CTxOut{0,marker},principal.out,CTxOut{100,script}};
+    const CTransaction tx{stake};
+    const StakeKernelPolicy policy{uint256{1},100000000,512,15};
+    TxValidationState early;
+    BOOST_CHECK(!CheckNativeCoinstakeInputs(tx,coins,h+511,MAX_MONEY,policy,early));
+    TxValidationState mature;
+    BOOST_CHECK(CheckNativeCoinstakeInputs(tx,coins,h+512,MAX_MONEY,policy,mature));
+    // Ordinary native/mempool admission still rejects value creation.
+    TxValidationState ordinary;
+    CAmount fee=0;
+    BOOST_CHECK(!Consensus::CheckTxInputs(tx,ordinary,coins,h+512,fee,MAX_MONEY,true));
+    BOOST_CHECK_EQUAL(ordinary.GetRejectReason(),"bad-txns-in-belowout");
+    stake.vout[1].nValue-=1;
+    TxValidationState wrong;
+    BOOST_CHECK(!CheckNativeCoinstakeInputs(CTransaction{stake},coins,h+512,MAX_MONEY,policy,wrong));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_proof_issuance_ledger)
