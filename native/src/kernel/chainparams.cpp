@@ -86,6 +86,10 @@ public:
         // Existing Profundus donor settings for engineering preparation only.
         // Historical retarget parameters below remain untouched.
         consensus.numoneta_forward = false;
+        // Approved first-revival Shield profile. The overall forward hold
+        // remains until the integrated candidate is qualified.
+        consensus.numoneta_shield = {Consensus::Params::NumonetaShieldParams::Encoding::genesis_bound_v2_candidate,
+            175169, 1, 16};
         consensus.numoneta_forward_pow_limit = uint256{"0007ffff00000000000000000000000000000000000000000000000000000000"};
         consensus.numoneta_forward_initial_bits = 0x1f07ffff;
         consensus.numoneta_forward_spacing = 120;

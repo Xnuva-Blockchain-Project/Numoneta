@@ -5,6 +5,7 @@
 #include <numoneta/hybrid_record.h>
 #include <numoneta/stake_framing.h>
 #include <numoneta/stake_accounting.h>
+#include <numoneta/native_restitution.h>
 #include <consensus/merkle.h>
 #include <limits>
 
@@ -56,6 +57,10 @@ inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     next.block=header.GetHash();
     ++next.height;
     next.ordinary_issued=verified_ordinary_issued;
+    if (next.restitution) {
+        next.restitution->claims.clear();
+        next.restitution->prior_claim.SetNull();
+    }
     if (parent.issued_categories) {
         if (!category_claim) return {};
         const auto [pub,dev]=*category_claim;
@@ -92,12 +97,14 @@ inline std::optional<OrdinaryReward> ActualProofReward(int height,
 {
     const auto scheduled=ForwardReward(height,params);
     if (!scheduled || !params.numoneta_six_phase_emission) return scheduled;
-    if (parent.format!=2 || !parent.WellFormed() || parent.history.height!=height-1 ||
+    if (parent.format<2 || !parent.WellFormed() || parent.history.height!=height-1 ||
         fees<0 || fees>profundus::CAP || block.vtx.empty()) return {};
     const bool stake=DeclaresStake(block.nVersion);
     const size_t reward_index=stake?1:0,dev_index=stake?3:1;
     if (block.vtx.size()<=reward_index || !block.vtx[reward_index]) return {};
-    const auto& tx=*block.vtx[reward_index];
+    const auto restitution=ParseRestitutionCoinbase(block,height,params);
+    if (!restitution) return {};
+    const auto& tx=stake?*block.vtx[reward_index]:*restitution->ordinary;
     if (stake && (tx.vout.size()<3 || tx.vout.size()>4)) return {};
     CAmount pub=0,dev=0;
     for (size_t i=stake?2:0;i<tx.vout.size();++i) {
@@ -135,7 +142,8 @@ inline std::optional<OrdinaryReward> MaximumProofReward(int height,
 // the native indexed-block authentication gate.
 inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibility(
     const CBlock& block, const CBlockUndo& undo, const HybridRecord& previous,
-    const HybridRecord& current, const OrdinaryReward& reward, const CScript& recipient)
+    const HybridRecord& current, const OrdinaryReward& reward, const CScript& recipient,
+    const Consensus::Params* params=nullptr,const CCoinsViewCache* view=nullptr)
 {
     if (!current.Follows(previous) || current.history.block != block.GetHash() ||
         block.hashPrevBlock != previous.history.block || block.vtx.empty() ||
@@ -147,6 +155,12 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
     const bool stake = DeclaresStake(block.nVersion);
     const auto fees = FeesFromUndo(block, undo, stake ? 2 : 1);
     if (!fees) return {};
+    std::optional<RestitutionPlan> restitution;
+    if (previous.format==3) {
+        if (!params || !view) return {};
+        restitution=ParseRestitutionCoinbase(block,current.history.height,*params);
+        if (!restitution) return {};
+    }
     std::optional<COutPoint> kernel;
     std::vector<std::vector<CAmount>> result(block.vtx.size());
     CAmount issued = 0;
@@ -161,18 +175,19 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
         if (!claim) return {};
         kernel = block.vtx[1]->vin[0].prevout;
         issued = claim->ordinary_issued;
-        if (previous.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
+        if (previous.format>=2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
         result[0].assign(block.vtx[0]->vout.size(), 0);
         result[1] = claim->eligibility;
     } else {
         if (!block.stake_signature.empty()) return {};
-        const auto claim = AccountMiningClaim(*block.vtx[0], reward, recipient, *fees);
-        const auto eligibility = MiningRewardEligibility(*block.vtx[0], reward, recipient, *fees);
+        const auto& ordinary=restitution?*restitution->ordinary:*block.vtx[0];
+        const auto claim = AccountMiningClaim(ordinary, reward, recipient, *fees);
+        const auto eligibility = MiningRewardEligibility(ordinary, reward, recipient, *fees);
         if (!claim || !eligibility) return {};
         const auto total = AccumulateMiningIssuance(previous.history.ordinary_issued, *claim, reward);
         if (!total) return {};
         issued = *total;
-        if (previous.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
+        if (previous.format>=2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
         result[0] = *eligibility;
     }
     for (size_t i = stake ? 2 : 1; i < block.vtx.size(); ++i) {
@@ -180,8 +195,9 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
         if (!eligibility) return {};
         result[i] = *eligibility;
     }
-    const auto reconstructed = AdvanceVerifiedHistory(previous.history, block, block.nBits, kernel, issued,category_claim);
-    if (!reconstructed || *reconstructed != current.history) return {};
+    auto reconstructed = AdvanceVerifiedHistory(previous.history, block, block.nBits, kernel, issued,category_claim);
+    if (!reconstructed || (restitution && !ApplyRestitution(*reconstructed,previous,*restitution,*view,*params)) ||
+        *reconstructed != current.history) return {};
     return result;
 }
 

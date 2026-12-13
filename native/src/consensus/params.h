@@ -133,6 +133,17 @@ struct Params {
     int64_t numoneta_initial_subsidy{0};
     uint32_t numoneta_subsidy_interval{0};
     std::vector<uint8_t> numoneta_development_script;
+    // Consensus-fixed, globally reconciled HRR-A/B manifest. A single
+    // canonical underlying ID represents a right across BOTH categories.
+    // Never loaded from a local file/RPC or inferred from a submitted claim.
+    struct NumonetaRestitutionEntry {
+        int64_t amount{0};
+        uint8_t category{0}; // 0 historical, 1 migration
+        std::vector<uint8_t> recipient_script;
+        std::vector<uint8_t> claimant_pubkey;
+    };
+    int numoneta_restitution_height{std::numeric_limits<int>::max()};
+    std::map<uint256,NumonetaRestitutionEntry> numoneta_restitution_manifest;
     int nSubsidyHalvingInterval;
     /**
      * Hashes of blocks that

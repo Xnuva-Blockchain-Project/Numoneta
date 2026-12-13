@@ -26,7 +26,7 @@ struct HybridRecord {
             obj.history.stake.count,obj.history.stake.prior_time,obj.history.stake.last_time,
             obj.history.stake.last_bits,obj.history.stake.last_block);
         SER_READ(obj,obj.history.proven_work=UintToArith256(work));
-        if (obj.format==2) {
+        if (obj.format==2 || obj.format==3) {
             EmissionCeilings amounts;
             SER_WRITE(obj, amounts=obj.history.issued_categories.value());
             READWRITE(amounts.work,amounts.stake,amounts.development);
@@ -34,11 +34,20 @@ struct HybridRecord {
         } else if (obj.format==1) {
             SER_READ(obj,obj.history.issued_categories.reset());
         } else throw std::ios_base::failure("invalid NUMT hybrid record format");
+        if (obj.format==3) {
+            RestitutionLedger ledger;
+            SER_WRITE(obj,ledger=obj.history.restitution.value());
+            READWRITE(ledger.issued,ledger.last_claim,ledger.prior_claim,ledger.claims);
+            SER_READ(obj,obj.history.restitution=std::move(ledger));
+        } else {
+            SER_READ(obj,obj.history.restitution.reset());
+        }
     }
     bool WellFormed() const
     {
         const auto& h=history;
-        if ((format!=1 && format!=2) || (format==2)!=h.issued_categories.has_value() || h.height<historical::TIP_HEIGHT ||
+        if ((format<1 || format>3) || (format>=2)!=h.issued_categories.has_value() ||
+            (format==3)!=h.restitution.has_value() || h.height<historical::TIP_HEIGHT ||
             h.block.IsNull() || h.work_anchor.IsNull() || h.proven_work==0 ||
             h.ordinary_issued<profundus::HISTORICAL ||
             h.ordinary_issued>profundus::ORDINARY_CAP) return false;
@@ -49,6 +58,21 @@ struct HybridRecord {
             if (!cap || c.work<0 || c.stake<0 || c.development<0 ||
                 c.work>cap->work || c.stake>cap->stake || c.development>cap->development ||
                 c.work+c.stake+c.development!=h.ordinary_issued-profundus::HISTORICAL) return false;
+        }
+        if (h.restitution) {
+            const auto& r=*h.restitution;
+            if (r.issued<0 || r.issued>profundus::RESERVE ||
+                (r.issued==0)!=r.last_claim.IsNull()) return false;
+            CAmount delta=0;
+            for (const auto& [id,amount]:r.claims) {
+                if (id.IsNull() || amount<=0 || amount>r.issued-delta) return false;
+                delta+=amount;
+            }
+            if (r.claims.empty()) {
+                if (!r.prior_claim.IsNull() || r.last_claim==h.block) return false;
+            } else if (r.last_claim!=h.block || r.prior_claim==h.block ||
+                       (r.prior_claim.IsNull() && delta!=r.issued)) return false;
+            if (!distance && r.issued!=0) return false;
         }
         const auto lane_valid=[](const ProofLane& lane) {
             if (!lane.count) return lane.last_block.IsNull() && !lane.prior_time &&
@@ -89,6 +113,21 @@ struct HybridRecord {
             if ((work && next.stake!=old.stake) || (stake && next.work!=old.work) ||
                 !ForwardClaimWithinCeilings(b.height-historical::TIP_HEIGHT,stake,old,
                     stake?next.stake-old.stake:next.work-old.work,next.development-old.development)) return false;
+        }
+        if (a.restitution) {
+            const auto& old=*a.restitution;
+            const auto& next=*b.restitution;
+            if (next.claims.empty()) {
+                if (next.issued!=old.issued || next.last_claim!=old.last_claim) return false;
+            } else {
+                if (!work || next.prior_claim!=old.last_claim) return false;
+                CAmount delta=0;
+                for (const auto& [id,amount]:next.claims) {
+                    if (amount>profundus::RESERVE-old.issued-delta || old.claims.contains(id)) return false;
+                    delta+=amount;
+                }
+                if (next.issued!=old.issued+delta) return false;
+            }
         }
         if (work) {
             const auto credit=GetBitsProof(b.work.last_bits);

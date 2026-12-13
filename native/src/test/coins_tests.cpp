@@ -9,6 +9,7 @@
 #include <numoneta/restitution_allocation.h>
 #include <numoneta/hybrid_history.h>
 #include <numoneta/stake_validation.h>
+#include <key.h>
 #include <consensus/merkle.h>
 #include <consensus/consensus.h>
 #include <consensus/tx_verify.h>
@@ -836,6 +837,98 @@ BOOST_AUTO_TEST_CASE(numoneta_proof_issuance_ledger)
     HybridRecord restored;
     bytes>>restored;
     BOOST_CHECK(restored==current);
+    BOOST_CHECK(restored.Follows(parent));
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_native_restitution)
+{
+    using namespace numoneta::candidate;
+    using namespace numoneta::profundus;
+    Consensus::Params params{};
+    params.numoneta_historical=true;
+    params.numoneta_forward=true;
+    params.hashGenesisBlock=uint256{numoneta::historical::GENESIS};
+    params.numoneta_restitution_height=numoneta::historical::TIP_HEIGHT+1;
+    CKey key;
+    key.MakeNewKey(true);
+    const auto pub=key.GetPubKey();
+    const uint256 id{42};
+    const CScript recipient=CScript()<<std::vector<unsigned char>(pub.begin(),pub.end())<<OP_CHECKSIG;
+    auto& entry=params.numoneta_restitution_manifest[id];
+    entry.amount=100000000;
+    entry.recipient_script.assign(recipient.begin(),recipient.end());
+    entry.claimant_pubkey.assign(pub.begin(),pub.end());
+    std::vector<unsigned char> sig;
+    BOOST_REQUIRE(key.Sign(RestitutionDigest(params.hashGenesisBlock,id,entry),sig));
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vin[0].prevout.SetNull();
+    cb.vin[0].scriptSig=CScript()<<params.numoneta_restitution_height<<OP_0;
+    cb.vout.emplace_back(0,CScript()<<OP_RETURN);
+    cb.vout.emplace_back(0,CScript()<<OP_RETURN);
+    cb.vout.emplace_back(0,CScript()<<OP_RETURN<<HRR_TAG<<std::vector<unsigned char>(id.begin(),id.end())<<sig);
+    cb.vout.emplace_back(entry.amount,recipient);
+    CBlock work;
+    work.nVersion=1;
+    work.nTime=1000;
+    work.nBits=0x1f07ffff;
+    work.hashPrevBlock=uint256{numoneta::historical::TIP};
+    work.vtx.push_back(MakeTransactionRef(cb));
+    work.hashMerkleRoot=BlockMerkleRoot(work);
+    const auto plan=ParseRestitutionCoinbase(work,params.numoneta_restitution_height,params);
+    BOOST_REQUIRE(plan);
+    BOOST_CHECK_EQUAL(plan->paid,entry.amount);
+    BOOST_CHECK_EQUAL(plan->ordinary->vout[3].nValue,0);
+    auto inactive=params;
+    ++inactive.numoneta_restitution_height;
+    BOOST_CHECK(!ParseRestitutionCoinbase(work,params.numoneta_restitution_height,inactive));
+    auto absent=params;
+    absent.numoneta_restitution_manifest.clear();
+    BOOST_CHECK(!ParseRestitutionCoinbase(work,params.numoneta_restitution_height,absent));
+    auto wrong=cb;
+    ++wrong.vout[3].nValue;
+    CBlock mutated=work;
+    mutated.vtx[0]=MakeTransactionRef(wrong);
+    BOOST_CHECK(!ParseRestitutionCoinbase(mutated,params.numoneta_restitution_height,params));
+    HybridHistory anchor;
+    anchor.block=work.hashPrevBlock;
+    anchor.work_anchor=anchor.block;
+    anchor.modifier=uint256{7};
+    anchor.height=numoneta::historical::TIP_HEIGHT;
+    anchor.proven_work=arith_uint256{100};
+    anchor.ordinary_issued=HISTORICAL;
+    anchor.issued_categories=EmissionCeilings{};
+    anchor.restitution=RestitutionLedger{};
+    HybridRecord parent{3,uint256{},anchor};
+    CCoinsView base;
+    CCoinsViewCache view{&base};
+    BOOST_REQUIRE(view.StageHybrid(parent));
+    auto next=AdvanceVerifiedHistory(anchor,work,work.nBits,std::nullopt,HISTORICAL,std::pair<CAmount,CAmount>{0,0});
+    BOOST_REQUIRE(next);
+    BOOST_REQUIRE(ApplyRestitution(*next,parent,*plan,view,params));
+    HybridRecord redeemed{3,anchor.block,*next};
+    BOOST_REQUIRE(redeemed.Follows(parent));
+    BOOST_REQUIRE(view.StageHybrid(redeemed));
+    BOOST_CHECK_EQUAL(redeemed.history.restitution->issued,entry.amount);
+    BOOST_CHECK_EQUAL(redeemed.history.ordinary_issued,HISTORICAL);
+    CBlock second=work;
+    second.hashPrevBlock=work.GetHash();
+    ++second.nTime;
+    auto next2=AdvanceVerifiedHistory(redeemed.history,second,second.nBits,std::nullopt,HISTORICAL,std::pair<CAmount,CAmount>{0,0});
+    BOOST_REQUIRE(next2);
+    BOOST_CHECK(!ApplyRestitution(*next2,redeemed,*plan,view,params));
+    // Re-selecting the historical parent on a competing branch restores
+    // the entitlement without deleting the other branch's immutable record.
+    CBlock competing=work;
+    ++competing.nTime;
+    auto other=AdvanceVerifiedHistory(anchor,competing,competing.nBits,std::nullopt,HISTORICAL,std::pair<CAmount,CAmount>{0,0});
+    BOOST_REQUIRE(other);
+    BOOST_CHECK(ApplyRestitution(*other,parent,*plan,view,params));
+    DataStream serialized{};
+    serialized<<redeemed;
+    HybridRecord restored;
+    serialized>>restored;
+    BOOST_CHECK(restored==redeemed);
     BOOST_CHECK(restored.Follows(parent));
 }
 

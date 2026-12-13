@@ -10,6 +10,7 @@
 #include <coins.h>
 #include <consensus/tx_check.h>
 #include <consensus/consensus.h>
+#include <numoneta/historical.hpp>
 #include <txmempool.h>
 #include <script/interpreter.h>
 #include <set>
@@ -81,14 +82,18 @@ std::optional<wallet::PublicPair> Unwrap(const Record& record,
     return wallet::recover_public(record.chain,record.commitment,wrap,record.encrypted);
 }
 }
-// Separate public activation hold: format recognition must never enable custody.
-static constexpr bool NUMONETA_PUBLIC_CUSTODY_APPROVED{false};
+// Native custody follows the activated, authenticated chain; recognition
+// of a wallet record alone is never an activation signal.
 bool CustodyAvailable(ChainstateManager& manager) noexcept
 {
     try {
         LOCK(cs_main);
         const auto* tip=manager.ActiveChainstate().m_chain.Tip();
-        return NUMONETA_PUBLIC_CUSTODY_APPROVED &&
+        const auto* boundary=tip && tip->nHeight>=numoneta::historical::TIP_HEIGHT ?
+            tip->GetAncestor(numoneta::historical::TIP_HEIGHT):nullptr;
+        return boundary && boundary->GetBlockHash()==uint256{numoneta::historical::TIP} &&
+            tip==manager.m_best_header && tip->IsValid(BLOCK_VALID_SCRIPTS) &&
+            !manager.m_blockman.LoadingBlocks() &&
             (::wallet::KNOWN_WALLET_FLAGS & ::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) &&
             tip && !manager.IsInitialBlockDownload() &&
             IsCandidateChain(Raw(manager.GetConsensus().hashGenesisBlock)) &&
@@ -374,8 +379,8 @@ std::optional<Record> NativeRecord(ChainstateManager& manager,::wallet::CWallet&
     AssertLockHeld(cs_main);
     AssertLockHeld(owner.cs_wallet);
     const auto* tip=manager.ActiveChainstate().m_chain.Tip();
-    if(!tip || manager.IsInitialBlockDownload() ||
-        !manager.GetConsensus().NumonetaShieldActive(tip->nHeight) ||
+    if(!tip || !CustodyAvailable(manager) || owner.IsScanning() ||
+        owner.GetLastBlockHash()!=tip->GetBlockHash() ||
         !LocalEncryptedWallet(owner) || !owner.HaveChain() ||
         !owner.IsWalletFlagSet(::wallet::WALLET_FLAG_NUMONETA_PROTECTED_RECORD) ||
         owner.chain().getBlockHash(0)!=manager.GetConsensus().hashGenesisBlock) return {};

@@ -2363,7 +2363,7 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
             previous->history.proven_work != pindex->pprev->nChainWork ||
             current->history.proven_work != pindex->nChainWork) return DISCONNECT_FAILED;
         expected_eligibility = numoneta::candidate::ReconstructHybridEligibility(
-            block, blockUndo, *previous, *current, *reward, *recipient);
+            block, blockUndo, *previous, *current, *reward, *recipient,&rollback_params,&view);
         if (!expected_eligibility) return DISCONNECT_FAILED;
     }
 
@@ -2830,14 +2830,19 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         pindex->nHeight == numoneta::RANDOMX_ACTIVATION_HEIGHT) {
         auto anchor=numoneta::candidate::HistoricalProofAnchor(
             *pindex->pprev,numoneta::profundus::HISTORICAL);
-        if (anchor && monetary_params.numoneta_six_phase_emission)
+        if (anchor && monetary_params.numoneta_six_phase_emission) {
             anchor->issued_categories=numoneta::candidate::EmissionCeilings{};
-        if (!anchor || !view.StageHybrid({monetary_params.numoneta_six_phase_emission?2U:1U,uint256{},*anchor}))
+            anchor->restitution=numoneta::candidate::RestitutionLedger{};
+        }
+        if (!anchor || !view.StageHybrid({monetary_params.numoneta_six_phase_emission?3U:1U,uint256{},*anchor}))
             return state.Error("Numoneta historical hybrid anchor unavailable");
     }
 
+    std::optional<numoneta::candidate::RestitutionPlan> restitution;
     if (state.IsValid() && !forward_stake && monetary_params.numoneta_historical &&
         pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        restitution=numoneta::candidate::ParseRestitutionCoinbase(block,pindex->nHeight,monetary_params);
+        if (!restitution) return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-restitution-claim");
         const auto reconstructed_fees = numoneta::candidate::FeesFromUndo(block, blockundo);
         if (!reconstructed_fees || *reconstructed_fees != nFees) {
             state.Error("Numoneta reward fee provenance inconsistent with validated inputs");
@@ -2848,11 +2853,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             numoneta::candidate::ActualProofReward(pindex->nHeight,monetary_params,*parent_record,block,nFees,*recipient) : std::nullopt;
         if (!reward || !recipient) {
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-forward-monetary-disabled");
-        } else if (!numoneta::candidate::CheckDevelopmentPayout(*block.vtx[0], *reward, *recipient)) {
+        } else if (!numoneta::candidate::CheckDevelopmentPayout(*restitution->ordinary, *reward, *recipient)) {
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-bad-development-payout");
         } else if (state.IsValid()) {
             const auto eligibility = numoneta::candidate::MiningRewardEligibility(
-                *block.vtx[0], *reward, *recipient, nFees);
+                *restitution->ordinary, *reward, *recipient, nFees);
             if (!eligibility) {
                 state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-bad-reward-provenance");
             } else {
@@ -2862,7 +2867,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             }
         }
     }
-    const CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, monetary_params);
+    // Restitution is a distinct capped allowance, not ordinary issuance.
+    const CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, monetary_params) +
+        (restitution ? restitution->paid : 0);
     if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid()) {
         state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
                       strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
@@ -2917,7 +2924,8 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             numoneta::candidate::ActualProofReward(pindex->nHeight,monetary_params,*previous,block,nFees,*recipient) : std::nullopt;
         if (!previous || !reward || !recipient)
             return state.Error("Numoneta forward accounting context unavailable");
-        const auto claim=numoneta::candidate::AccountMiningClaim(*block.vtx[0],*reward,*recipient,nFees);
+        if (!restitution) return state.Error("Numoneta restitution context unavailable");
+        const auto claim=numoneta::candidate::AccountMiningClaim(*restitution->ordinary,*reward,*recipient,nFees);
         if (!claim)
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-claim");
         const auto issued=numoneta::candidate::AccumulateMiningIssuance(
@@ -2931,7 +2939,7 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-target");
         // Unsigned mining template checks must not require a mined nonce.
         // This exception is local-only and cannot persist a proof record.
-        if (fJustCheck && !verify_forward_pow && !verified_undo) return true;
+        if (fJustCheck && !verify_forward_pow && !verified_undo && restitution->claims.empty()) return true;
         try {
             const auto proof=xnuva::ValidateProofOfWork(block,pindex->pprev,
                 monetary_params,m_blockman.RandomXContexts());
@@ -2942,11 +2950,13 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         } catch (const std::exception&) {
             return state.Error("Numoneta forward proof verification unavailable");
         }
-        const auto category_claim=previous->format==2 ?
+        const auto category_claim=previous->format>=2 ?
             std::optional{std::pair{claim->public_subsidy,claim->development_subsidy}} : std::nullopt;
-        const auto history=numoneta::candidate::AdvanceVerifiedHistory(
+        auto history=numoneta::candidate::AdvanceVerifiedHistory(
             previous->history,block,expected,std::nullopt,*issued,category_claim);
-        if (!history || !view.StageHybrid({previous->format,pindex->pprev->GetBlockHash(),*history}))
+        if (!history || !numoneta::candidate::ApplyRestitution(*history,*previous,*restitution,view,monetary_params))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-restitution-transition");
+        if (!view.StageHybrid({previous->format,pindex->pprev->GetBlockHash(),*history}))
             return state.Error("Numoneta forward proof record inconsistent");
     }
 
@@ -5418,7 +5428,7 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
             return false;
         }
         expected_eligibility = numoneta::candidate::ReconstructHybridEligibility(
-            block, undo, *previous, *current, *reward, *recipient);
+            block, undo, *previous, *current, *reward, *recipient,&params,&inputs);
         if (!expected_eligibility) {
             LogError("Numoneta: cannot reconstruct hybrid provenance during recovery\n");
             return false;

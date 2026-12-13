@@ -15,6 +15,10 @@ inline bool DeploymentActiveAfter(const CBlockIndex* pindexPrev, const Consensus
 {
     assert(Consensus::ValidDeployment(dep));
     if (params.numoneta_historical) {
+        // Shield requires native witness verification at the approved
+        // forward boundary. Never alter the historical BIP9 decisions.
+        if (dep==Consensus::DEPLOYMENT_SEGWIT && pindexPrev &&
+            params.NumonetaShieldActive(pindexPrev->nHeight+1)) return true;
         if (dep == Consensus::DEPLOYMENT_CSV) return versionbitscache.IsActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_NUMT_LEGACY_CSV);
         if (dep == Consensus::DEPLOYMENT_SEGWIT) return versionbitscache.IsActiveAfter(pindexPrev, params, Consensus::DEPLOYMENT_NUMT_LEGACY_SEGWIT);
     }

@@ -59,7 +59,10 @@ CCoinsViewCache::CCoinsViewCache(CCoinsView* baseIn, bool deterministic) :
 }
 
 size_t CCoinsViewCache::DynamicMemoryUsage() const {
-    return memusage::DynamicUsage(cacheCoins) + cachedCoinsUsage + memusage::DynamicUsage(m_hybrid_records);
+    size_t restitution_usage=0;
+    for (const auto& [id,record]:m_hybrid_records)
+        if (record.history.restitution) restitution_usage+=memusage::DynamicUsage(record.history.restitution->claims);
+    return memusage::DynamicUsage(cacheCoins) + cachedCoinsUsage + memusage::DynamicUsage(m_hybrid_records)+restitution_usage;
 }
 
 std::optional<Coin> CCoinsViewCache::FetchCoinFromBase(const COutPoint& outpoint) const

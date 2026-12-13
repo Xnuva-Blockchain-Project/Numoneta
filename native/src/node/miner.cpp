@@ -193,7 +193,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
                 if (history) history->issued_categories=numoneta::candidate::EmissionCeilings{};
             } else {
                 const auto record=m_chainstate.CoinsTip().GetHybridAt(pindexPrev->GetBlockHash());
-                if (record && record->format==2 && record->WellFormed() &&
+                if (record && record->format>=2 && record->WellFormed() &&
                     record->history.proven_work==pindexPrev->nChainWork) history=record->history;
             }
             reward=history?numoneta::candidate::MaximumProofReward(nHeight,params,*history,false):std::nullopt;

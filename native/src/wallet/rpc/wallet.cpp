@@ -936,14 +936,12 @@ static RPCHelpMan getprotectedwalletstatus()
                     consensus_ready=profundus::wallet_native::CustodyAvailable(*node->chainman);
             }
 #endif
-            // Readiness of the chain and format is necessary but not
-            // sufficient: public custody entry points remain explicitly held.
-            result.pushKV("available",false);
-            result.pushKV("receiving_enabled",false);
-            result.pushKV("spending_enabled",false);
+            result.pushKV("available",consensus_ready);
+            result.pushKV("receiving_enabled",consensus_ready);
+            result.pushKV("spending_enabled",consensus_ready);
             result.pushKV("consensus_and_format_ready",consensus_ready);
             result.pushKV("reason",consensus_ready ?
-                "Public protected wallet interfaces are held" :
+                "Active synchronized Shield; each operation still requires verified wallet ownership and unlock" :
                 "Native protected custody format or forward activation is held");
             return result;
         }};

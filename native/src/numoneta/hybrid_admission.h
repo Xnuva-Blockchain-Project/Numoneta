@@ -107,8 +107,9 @@ inline HybridAdmission ComposeVerifiedHybrid(
         const bool stake=DeclaresStake(block.nVersion);
         const auto fees=FeesFromUndo(block,undo,stake?2:1);
         if (!recipient || !fees) return {};
+        const auto restitution=ParseRestitutionCoinbase(block,parent.nHeight+1,params);
         const auto reward=ActualProofReward(parent.nHeight+1,params,parent_record,block,*fees,*recipient);
-        if (!reward) return invalid();
+        if (!reward || !restitution) return invalid();
         std::optional<COutPoint> kernel;
         std::vector<CAmount> eligible;
         CAmount issued=0;
@@ -125,25 +126,25 @@ inline HybridAdmission ComposeVerifiedHybrid(
             if (!result.claim || !result.kernel) return {};
             kernel=result.kernel;
             issued=result.claim->ordinary_issued;
-            if (parent_record.format==2) category_claim=std::pair{result.claim->public_subsidy,result.claim->development_subsidy};
+            if (parent_record.format>=2) category_claim=std::pair{result.claim->public_subsidy,result.claim->development_subsidy};
             eligible=std::move(result.claim->eligibility);
         } else {
             if (!detached_signature.empty()) return invalid();
             if (!native_work_verified) return {};
             const auto fees=FeesFromUndo(block,undo);
             if (!fees) return invalid();
-            const auto claim=AccountMiningClaim(*block.vtx[0],*reward,*recipient,*fees);
-            auto values=MiningRewardEligibility(*block.vtx[0],*reward,*recipient,*fees);
+            const auto claim=AccountMiningClaim(*restitution->ordinary,*reward,*recipient,*fees);
+            auto values=MiningRewardEligibility(*restitution->ordinary,*reward,*recipient,*fees);
             if (!claim || !values) return invalid();
             const auto total=AccumulateMiningIssuance(parent_record.history.ordinary_issued,*claim,*reward);
             if (!total) return invalid();
             issued=*total;
-            if (parent_record.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
+            if (parent_record.format>=2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
             eligible=std::move(*values);
         }
-        const auto history=AdvanceVerifiedHistory(parent_record.history,block,
+        auto history=AdvanceVerifiedHistory(parent_record.history,block,
             expected_bits,kernel,issued,category_claim);
-        if (!history) return invalid();
+        if (!history || !ApplyRestitution(*history,parent_record,*restitution,parent_view,params)) return invalid();
         HybridRecord record{parent_record.format,parent.GetBlockHash(),*history};
         if (!record.Follows(parent_record)) return {};
         return {S::Valid,record,std::move(eligible),stake?size_t{1}:size_t{0}};
