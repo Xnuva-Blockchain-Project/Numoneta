@@ -118,7 +118,18 @@ struct Params {
     uint32_t numoneta_forward_initial_bits{0};
     uint32_t numoneta_forward_spacing{0};
     uint32_t numoneta_forward_half_life{0};
-    // Unset until an explicit reward schedule and recipient are approved.
+    // Approved forward profile; activation still requires native integration.
+    bool numoneta_six_phase_emission{false};
+    uint32_t numoneta_forward_coinbase_maturity{0};
+    uint32_t numoneta_stake_maturity{0};
+    int64_t numoneta_minimum_eligible{0};
+    uint256 numoneta_stake_limit{};
+    uint32_t numoneta_initial_stake_bits{0};
+    uint32_t numoneta_stake_timestamp_mask{0};
+    uint32_t numoneta_stake_retarget_intervals{0};
+    uint32_t numoneta_work_lane_spacing{0};
+    uint32_t numoneta_stake_lane_spacing{0};
+    // Legacy isolated reward fixtures; not the production schedule.
     int64_t numoneta_initial_subsidy{0};
     uint32_t numoneta_subsidy_interval{0};
     std::vector<uint8_t> numoneta_development_script;

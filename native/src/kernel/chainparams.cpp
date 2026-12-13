@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <kernel/chainparams.h>
+#include <arith_uint256.h>
 
 #include <consensus/amount.h>
 #include <consensus/merkle.h>
@@ -89,6 +90,19 @@ public:
         consensus.numoneta_forward_initial_bits = 0x1f07ffff;
         consensus.numoneta_forward_spacing = 120;
         consensus.numoneta_forward_half_life = 43200;
+        consensus.numoneta_six_phase_emission = true;
+        consensus.numoneta_forward_coinbase_maturity = 256;
+        consensus.numoneta_stake_maturity = 512;
+        consensus.numoneta_minimum_eligible = 100000000;
+        arith_uint256 stake_limit;
+        stake_limit.SetCompact(0x1d0174b7);
+        consensus.numoneta_stake_limit = ArithToUint256(stake_limit);
+        consensus.numoneta_initial_stake_bits = 0x1d0174b7;
+        consensus.numoneta_stake_timestamp_mask = 15;
+        consensus.numoneta_stake_retarget_intervals = 16;
+        consensus.numoneta_work_lane_spacing = 194;
+        consensus.numoneta_stake_lane_spacing = 314;
+        // No production activation or developer destination is inferred.
         consensus.nSubsidyHalvingInterval = 800000;
         consensus.BIP34Height = 227931;
         consensus.BIP34Hash = uint256{};

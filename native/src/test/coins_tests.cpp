@@ -6,6 +6,7 @@
 #include <clientversion.h>
 #include <coins.h>
 #include <numoneta/eligibility_policy.h>
+#include <numoneta/restitution_allocation.h>
 #include <numoneta/hybrid_history.h>
 #include <consensus/merkle.h>
 #include <streams.h>
@@ -696,6 +697,43 @@ BOOST_AUTO_TEST_CASE(numoneta_reward_fee_reconstruction)
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
     recovered.vtxundo[0].vprevout.clear();
     BOOST_CHECK(!numoneta::candidate::FeesFromUndo(block, recovered));
+}
+
+BOOST_AUTO_TEST_CASE(numoneta_selected_policy)
+{
+    using namespace numoneta::candidate;
+    using namespace numoneta::profundus;
+    BOOST_CHECK_EQUAL(*ScheduledForwardGross(1),670555235);
+    BOOST_CHECK_EQUAL(*ScheduledForwardGross(EMISSION_BLOCKS),FUTURE);
+    BOOST_CHECK_EQUAL(*ScheduledForwardGross(EMISSION_BLOCKS+1),FUTURE);
+    BOOST_CHECK(!ScheduledForwardGross(-1));
+    for (int i=1;i<=6;++i) {
+        const auto at=i*EMISSION_PHASE_BLOCKS;
+        BOOST_CHECK(*ScheduledForwardGross(at)>*ScheduledForwardGross(at-1));
+        const auto c=ForwardCategoryCeilings(at);
+        BOOST_REQUIRE(c);
+        BOOST_CHECK_EQUAL(c->work+c->stake+c->development,*ScheduledForwardGross(at));
+        BOOST_CHECK_EQUAL(c->development,*ScheduledForwardGross(at)/20);
+    }
+    const auto first=ForwardCategoryCeilings(1);
+    BOOST_REQUIRE(first);
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},first->work+1,0));
+    // An exact 5% actual-development claim inside both gross and lane caps.
+    BOOST_CHECK(ForwardClaimWithinCeilings(1,false,{},95,5));
+    BOOST_CHECK(!ForwardClaimWithinCeilings(1,false,{},95,4));
+    BOOST_CHECK(!ForwardClaimWithinCeilings(EMISSION_BLOCKS+1,false,{},95,5));
+    const uint256 a{1},b{2},c{3};
+    const std::map<uint256,CAmount> claims{{a,10},{b,10},{c,10}};
+    const auto enough=AllocateRestitutionManifest(claims,30);
+    BOOST_REQUIRE(enough);
+    BOOST_CHECK(*enough==claims);
+    const auto apportioned=AllocateRestitutionManifest(claims,10);
+    BOOST_REQUIRE(apportioned);
+    BOOST_CHECK_EQUAL(apportioned->at(a),4);
+    BOOST_CHECK_EQUAL(apportioned->at(b),3);
+    BOOST_CHECK_EQUAL(apportioned->at(c),3);
+    BOOST_CHECK(!AllocateRestitutionManifest({{uint256{},1}},10));
+    BOOST_CHECK(!AllocateRestitutionManifest({{a,-1}},10));
 }
 
 BOOST_AUTO_TEST_CASE(numoneta_hybrid_recovery_accounting)

@@ -23,6 +23,24 @@ struct HybridDifficulty {
             canonical(initial_stake_bits,stake_limit);
     }
 };
+// Construct from the NUMT-specific selected settings, not donor genesis.
+inline std::optional<HybridDifficulty> ConfiguredHybridDifficulty(const Consensus::Params& params)
+{
+    if (!params.numoneta_historical || !params.numoneta_forward) return {};
+    HybridDifficulty result{params.numoneta_forward_pow_limit,params.numoneta_stake_limit,
+        params.numoneta_forward_initial_bits,params.numoneta_initial_stake_bits,
+        params.numoneta_forward_spacing,params.numoneta_work_lane_spacing,
+        params.numoneta_stake_lane_spacing,params.numoneta_stake_retarget_intervals};
+    if (!result.Valid()) return {};
+    return result;
+}
+inline std::optional<StakeKernelPolicy> ConfiguredStakePolicy(const Consensus::Params& params)
+{
+    if (!ConfiguredHybridDifficulty(params) || params.numoneta_minimum_eligible<=0 ||
+        !params.numoneta_stake_maturity) return {};
+    return StakeKernelPolicy{params.numoneta_stake_limit,params.numoneta_minimum_eligible,
+        params.numoneta_stake_maturity,params.numoneta_stake_timestamp_mask};
+}
 inline uint32_t CompactHybridTarget(boost::multiprecision::cpp_int value)
 {
     uint256 bytes;

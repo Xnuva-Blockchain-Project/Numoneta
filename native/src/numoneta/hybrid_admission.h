@@ -85,9 +85,13 @@ inline HybridAdmission ComposeVerifiedHybrid(
         if (!saved || *saved!=parent_record) return {};
         const auto* boundary=parent.GetAncestor(historical::TIP_HEIGHT);
         if (!boundary || boundary->GetBlockHash()!=uint256{historical::TIP}) return {};
-        if (difficulty.work_limit!=params.powLimit || difficulty.stake_limit!=stake_policy.target_limit) return {};
-        const auto target=NextHybridBits(difficulty,parent_record,DeclaresStake(block.nVersion),stake_policy.minimum_eligible);
-        if (!target) return {};
+        if (difficulty.work_limit!=params.numoneta_forward_pow_limit || difficulty.stake_limit!=stake_policy.target_limit) return {};
+        // Work follows the same native ASERT resolver as the producer and
+        // contextual header validation; the damped rule is for stake only.
+        const auto target=DeclaresStake(block.nVersion)
+            ? NextHybridBits(difficulty,parent_record,true,stake_policy.minimum_eligible)
+            : std::optional<uint32_t>{GetNextWorkRequired(&parent,&block,params)};
+        if (!target || !*target) return {};
         const uint32_t expected_bits=*target;
         if (block.nBits!=expected_bits ||
             block.hashPrevBlock!=parent.GetBlockHash() ||

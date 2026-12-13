@@ -276,6 +276,7 @@ int main()
         Require(!ForwardReward(175169, params), "production monetary settings locked");
         auto monetary = params;
         monetary.numoneta_forward = true;
+        monetary.numoneta_six_phase_emission = false; // retained synthetic halving fixture
         monetary.numoneta_initial_subsidy = 1000;
         monetary.numoneta_subsidy_interval = 2;
         Require(!ForwardReward(175169, monetary), "missing developer recipient");

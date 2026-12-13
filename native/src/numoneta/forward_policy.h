@@ -8,6 +8,7 @@
 #include <primitives/transaction.h>
 #include <algorithm>
 #include <numoneta/policy.hpp>
+#include <numoneta/emission_policy.h>
 #include <numoneta/pow_policy.h>
 #include <pow.h>
 #include <uint256.h>
@@ -120,6 +121,15 @@ inline std::optional<OrdinaryReward> ForwardReward(int height, const Consensus::
 {
     if (!params.numoneta_historical || !params.numoneta_forward ||
         !DevelopmentScript(params)) return std::nullopt;
+    if (params.numoneta_six_phase_emission) {
+        const int64_t count=int64_t{height}-RANDOMX_ACTIVATION_HEIGHT+1;
+        if (count<=0) return {};
+        const auto before=ScheduledForwardGross(count-1);
+        const auto after=ScheduledForwardGross(count);
+        if (!before || !after) return {};
+        return OrdinarySubsidy(height,profundus::HISTORICAL+*before,*after-*before);
+    }
+    // Retained isolated historical contract fixtures only.
     return ScheduledOrdinarySubsidy(height, params.numoneta_initial_subsidy,
         params.numoneta_subsidy_interval);
 }
