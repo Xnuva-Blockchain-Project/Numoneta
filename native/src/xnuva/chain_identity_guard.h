@@ -3,7 +3,9 @@
 
 #include <arith_uint256.h>
 #include <chain.h>
+#include <common/args.h>
 #include <net.h>
+#include <net_processing.h>
 #include <node/context.h>
 #include <sync.h>
 #include <uint256.h>
@@ -11,6 +13,7 @@
 #include <xnuva/chain_identity_security.h>
 #include <numoneta/historical.hpp>
 #include <numoneta/hybrid_history.h>
+#include <util/signalinterrupt.h>
 
 #include <stdexcept>
 #include <vector>
@@ -100,6 +103,38 @@ inline void EnforceMainnetChainIdentity(ChainstateManager& chainman)
     EnforceMainnetChainIdentityLocked(chainman);
 }
 
+// One local production exception, confined to the first revival parent.
+// No IBD latch or consensus/peer-validation rule is modified.
+inline bool NumonetaRevivalBoundaryLocked(ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    const auto* tip=chainman.ActiveChain().Tip();
+    return chainman.GetConsensus().numoneta_historical && tip && tip->phashBlock &&
+        tip->nHeight==numoneta::historical::TIP_HEIGHT &&
+        tip->GetBlockHash()==uint256{numoneta::historical::TIP};
+}
+
+inline bool NumonetaRevivalBootstrapReadyLocked(node::NodeContext& node, ChainstateManager& chainman)
+{
+    AssertLockHeld(::cs_main);
+    if (!NumonetaRevivalBoundaryLocked(chainman) || !node.args ||
+        !node.args->GetBoolArg("-enablemainnetmining",false) ||
+        !node.args->GetBoolArg("-recoverstalemainnettip",false) ||
+        node.exit_status.load()!=EXIT_SUCCESS ||
+        (node.shutdown_signal && *node.shutdown_signal) || chainman.m_interrupt ||
+        chainman.m_blockman.LoadingBlocks() || !node.connman ||
+        !node.connman->GetNetworkActive() || !node.peerman) return false;
+    try { EnforceMainnetChainIdentityLocked(chainman); }
+    catch (const std::runtime_error&) { return false; }
+    return node.peerman->HasNumonetaBoundaryPeer();
+}
+
+inline bool NumonetaRevivalBootstrapReady(node::NodeContext& node, ChainstateManager& chainman)
+{
+    LOCK(::cs_main);
+    return NumonetaRevivalBootstrapReadyLocked(node,chainman);
+}
+
 /**
  * Full production guard for the local mining/template interfaces.
  *
@@ -113,6 +148,14 @@ inline void EnforceMainnetBlockProductionGuard(node::NodeContext& node, Chainsta
 
     static_assert(HasQualifiedChainIdentity());
 
+    {
+        LOCK(::cs_main);
+        if (NumonetaRevivalBoundaryLocked(chainman)) {
+            if (!NumonetaRevivalBootstrapReadyLocked(node,chainman))
+                throw std::runtime_error("NUMONETA MINING SAFETY: first revival requires explicit recovery permission and a corroborating outbound boundary header");
+            return;
+        }
+    }
     if (chainman.IsInitialBlockDownload()) {
         throw std::runtime_error("XNUVA MINING SAFETY: node is still synchronising; block production refused");
     }

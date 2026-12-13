@@ -115,6 +115,9 @@ public:
     /** Get statistics from node state */
     virtual bool GetNodeStateStats(NodeId nodeid, CNodeStateStats& stats) const = 0;
 
+    /** Exact historical boundary header observed from an outbound block-serving peer. */
+    virtual bool HasNumonetaBoundaryPeer() const { return false; }
+
     virtual std::vector<node::TxOrphanage::OrphanInfo> GetOrphanTransactions() = 0;
 
     /** Get peer manager info. */

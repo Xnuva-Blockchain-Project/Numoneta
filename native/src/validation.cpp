@@ -309,6 +309,21 @@ static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_L
     return true;
 }
 
+static bool IsReservedNumonetaShieldScript(const CScript& script)
+{
+    return script.size()==34 && script[0]==OP_2 && script[1]==32;
+}
+
+static bool NumonetaShieldRelayEnabled(const ChainstateManager& manager, const CBlockIndex* tip)
+{
+#ifdef NUMONETA_NATIVE_SHIELD
+    return tip && manager.GetConsensus().NumonetaShieldActive(tip->nHeight) &&
+        !manager.IsInitialBlockDownload() && (GetBlockScriptFlags(*tip,manager)&SCRIPT_VERIFY_WITNESS);
+#else
+    return false;
+#endif
+}
+
 void Chainstate::MaybeUpdateMempoolForReorg(
     DisconnectedBlockTransactions& disconnectpool,
     bool fAddToMempool)
@@ -361,6 +376,19 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         AssertLockHeld(m_mempool->cs);
         AssertLockHeld(::cs_main);
         const CTransaction& tx = it->GetTx();
+
+        // Apply the same protected-relay reservation to existing entries when
+        // disconnecting the activation block (including their descendants).
+        if (m_chainman.GetConsensus().numoneta_historical &&
+            !NumonetaShieldRelayEnabled(m_chainman,m_chain.Tip())) {
+            for (const auto& output:tx.vout)
+                if (IsReservedNumonetaShieldScript(output.scriptPubKey)) return true;
+            const CCoinsViewMemPool view{&CoinsTip(),*m_mempool};
+            for (const auto& input:tx.vin) {
+                const auto coin=view.GetCoin(input.prevout);
+                if (!coin || IsReservedNumonetaShieldScript(coin->out.scriptPubKey)) return true;
+            }
+        }
 
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
@@ -919,22 +947,14 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
 
     // Relay requires a confirmed active tip, not merely next-block activation.
     // Keep the reservation in provider-disabled and unsynchronized builds.
-    bool shield_relay = false;
-#ifdef NUMONETA_NATIVE_SHIELD
-    shield_relay = monetary_params.NumonetaShieldActive(m_active_chainstate.m_chain.Height()) &&
-        !m_active_chainstate.m_chainman.IsInitialBlockDownload() &&
-        (GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman) & SCRIPT_VERIFY_WITNESS);
-#endif
+    const bool shield_relay=NumonetaShieldRelayEnabled(m_active_chainstate.m_chainman,m_active_chainstate.m_chain.Tip());
     if (monetary_params.numoneta_historical && !shield_relay) {
-        const auto reserved_shield = [](const CScript& script) {
-            return script.size() == 34 && script[0] == OP_2 && script[1] == 32;
-        };
         for (const auto& output : tx.vout) {
-            if (reserved_shield(output.scriptPubKey))
+            if (IsReservedNumonetaShieldScript(output.scriptPubKey))
                 return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "numoneta-shield-relay-held");
         }
         for (const auto& input : tx.vin) {
-            if (reserved_shield(m_view.AccessCoin(input.prevout).out.scriptPubKey))
+            if (IsReservedNumonetaShieldScript(m_view.AccessCoin(input.prevout).out.scriptPubKey))
                 return state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "numoneta-shield-relay-held");
         }
     }
@@ -4902,6 +4922,11 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
         if (!min_pow_checked || !parent->IsValid(BLOCK_VALID_SCRIPTS) ||
             (parent!=ActiveTip() && !fRequested))
             return state.Error("Numoneta forward parent or work threshold unavailable");
+        // Do not allow malformed or insufficient-work candidates to trigger the
+        // boundary compatibility scan or its disk flush.
+        if (!CheckBlock(block,state,GetConsensus()) ||
+            !ContextualCheckBlockHeader(block,state,m_blockman,*this,parent,true) ||
+            !ContextualCheckBlock(block,state,*this,parent)) return false;
         // Before first acceptance, audit the actual canonical historical UTXO
         // set, not the entire historical chain again. A prior authenticated
         // activation anchor records successful completion on this boundary.
@@ -4920,7 +4945,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
                 if (m_interrupt || !cursor->GetValue(coin) || coin.IsSpent())
                     return state.Error("Numoneta Shield historical compatibility scan interrupted");
                 const auto& script=coin.out.scriptPubKey;
-                if (script.size()==34 && script[0]==OP_2 && script[1]==32)
+                if (IsReservedNumonetaShieldScript(script))
                     return state.Error("Numoneta Shield historical reserved-output collision; activation refused");
                 ++checked;
                 cursor->Next();
@@ -4928,9 +4953,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
             LogInfo("NUMT_SHIELD_BOUNDARY_COMPATIBILITY checked=%llu reserved_collisions=0 parent=%s",
                 static_cast<unsigned long long>(checked),parent->GetBlockHash().GetHex());
         }
-        if (!CheckBlock(block,state,GetConsensus()) ||
-            !ContextualCheckBlockHeader(block,state,m_blockman,*this,parent,true) ||
-            !ContextualCheckBlock(block,state,*this,parent)) return false;
+
         // Same bounded overlay architecture as the Uminta pre-admission
         // path. Resource exhaustion defers, never invalidates a branch.
         auto overlay=ActiveChainstate().ReconstructNumonetaParentView(*parent,144,128*1024*1024,state);

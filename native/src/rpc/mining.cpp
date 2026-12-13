@@ -43,6 +43,7 @@
 #include <util/time.h>
 #include <util/translation.h>
 #include <validation.h>
+#include <xnuva/chain_identity_guard.h>
 #include <xnuva/pow_validation.h>
 #include <xnuva/randomx_context.h>
 #include <arith_uint256.h>
@@ -168,11 +169,16 @@ static bool GenerateBlock(ChainstateManager& chainman, CBlock&& block, uint64_t&
             "RandomX mining seed context unavailable");
     }
 
-    const auto target{
-        DeriveTarget(
-            block.nBits,
-            chainman.GetConsensus().powLimit)
-    };
+    const auto target=WITH_LOCK(cs_main, {
+        const auto& params=chainman.GetConsensus();
+        if (params.numoneta_historical) {
+            if (!params.numoneta_forward || pindex_prev->nHeight<numoneta::historical::TIP_HEIGHT ||
+                block.nBits!=GetNextWorkRequired(pindex_prev,&block,params))
+                return std::optional<arith_uint256>{};
+            return DeriveTarget(block.nBits,params.numoneta_forward_pow_limit);
+        }
+        return DeriveTarget(block.nBits,params.powLimit);
+    });
 
     if (!target) {
         throw JSONRPCError(
@@ -617,7 +623,10 @@ static RPCHelpMan getmininginfo()
     next.pushKV("height", next_index.nHeight);
     next.pushKV("bits", strprintf("%08x", next_index.nBits));
     next.pushKV("difficulty", GetDifficulty(next_index));
-    next.pushKV("target", GetTarget(next_index, chainman.GetConsensus().powLimit).GetHex());
+    const auto& target_params=chainman.GetConsensus();
+    const auto& next_limit=target_params.numoneta_historical && target_params.numoneta_forward &&
+        next_index.nHeight>=numoneta::RANDOMX_ACTIVATION_HEIGHT ? target_params.numoneta_forward_pow_limit : target_params.powLimit;
+    next.pushKV("target", GetTarget(next_index, next_limit).GetHex());
     obj.pushKV("next", next);
 
     if (chainman.GetParams().GetChainType() == ChainType::SIGNET) {
@@ -916,7 +925,10 @@ static RPCHelpMan getblocktemplate()
             throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED, CLIENT_NAME " is not connected!");
         }
 
-        if (miner.isInitialBlockDownload()) {
+        if (chainman.GetConsensus().numoneta_historical) {
+            try { xnuva::security::EnforceMainnetBlockProductionGuard(node,chainman); }
+            catch (const std::runtime_error& e) { throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD,e.what()); }
+        } else if (miner.isInitialBlockDownload()) {
             throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD, CLIENT_NAME " is in initial sync and waiting for blocks...");
         }
     }
@@ -992,6 +1004,11 @@ static RPCHelpMan getblocktemplate()
     }
 
     const Consensus::Params& consensusParams = chainman.GetParams().GetConsensus();
+    // Recheck even when the template is cached or the longpoll released the lock.
+    if (consensusParams.numoneta_historical) {
+        try { xnuva::security::EnforceMainnetBlockProductionGuard(node,chainman); }
+        catch (const std::runtime_error& e) { throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD,e.what()); }
+    }
 
     // GBT must be called with 'signet' set in the rules for signet chains
     if (consensusParams.signet_blocks && !setClientRules.contains("signet")) {

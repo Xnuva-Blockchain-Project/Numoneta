@@ -60,6 +60,10 @@ bool MiningReady(NodeContext& node, const uint256* expected_parent = nullptr)
         catch (const std::runtime_error&) { return false; }
     }
     const auto* tip = chain.ActiveChain().Tip();
+    if (!test && xnuva::security::NumonetaRevivalBoundaryLocked(chain)) {
+        return (!expected_parent || tip->GetBlockHash()==*expected_parent) &&
+            xnuva::security::NumonetaRevivalBootstrapReadyLocked(node,chain);
+    }
     namespace resilience = xnuva::resilience;
     resilience::Snapshot snapshot;
     // This adapter is exclusively a local regtest fixture. These three
@@ -130,6 +134,9 @@ public:
         BlockAssembler::Options options;
         options.coinbase_output_script=reward;
         options.include_dummy_extranonce=true;
+        options.numoneta_bootstrap_authorized=[this] {
+            return xnuva::security::NumonetaRevivalBootstrapReadyLocked(context,chain);
+        };
         ApplyArgsManOptions(*context.args,options);
         auto t=BlockAssembler{chain.ActiveChainstate(),context.mempool.get(),options}.CreateNewBlock();
         if (!t || stop.stop_requested() || chain.m_interrupt) return {};

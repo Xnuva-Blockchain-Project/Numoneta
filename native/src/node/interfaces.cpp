@@ -994,7 +994,7 @@ public:
 
         if (!maybe_tip) return {};
 
-        if (cooldown) {
+        if (cooldown && !xnuva::security::NumonetaRevivalBootstrapReady(m_node,chainman())) {
             // Do not return a template during IBD, because it can have long
             // pauses and sometimes takes a while to get started. Although this
             // is useful in general, it's gated behind the cooldown argument,
@@ -1010,6 +1010,9 @@ public:
         }
 
         BlockAssembler::Options assemble_options{options};
+        assemble_options.numoneta_bootstrap_authorized=[node=&m_node] {
+            return node->chainman && xnuva::security::NumonetaRevivalBootstrapReadyLocked(*node,*node->chainman);
+        };
         ApplyArgsManOptions(*Assert(m_node.args), assemble_options);
         return std::make_unique<BlockTemplateImpl>(assemble_options, BlockAssembler{chainman().ActiveChainstate(), context()->mempool.get(), assemble_options}.CreateNewBlock(), m_node);
     }

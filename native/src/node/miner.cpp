@@ -137,6 +137,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
 
     LOCK(::cs_main);
     xnuva::security::EnforceMainnetChainIdentityLocked(m_chainstate.m_chainman);
+    if (xnuva::security::NumonetaRevivalBoundaryLocked(m_chainstate.m_chainman) &&
+        (!m_options.numoneta_bootstrap_authorized || !m_options.numoneta_bootstrap_authorized()))
+        throw std::runtime_error("NUMONETA MINING SAFETY: first revival template not authorised");
     CBlockIndex* pindexPrev = m_chainstate.m_chain.Tip();
     assert(pindexPrev != nullptr);
     nHeight = pindexPrev->nHeight + 1;

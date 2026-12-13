@@ -462,6 +462,8 @@ struct CNodeState {
     const CBlockIndex* pindexBestKnownBlock{nullptr};
     //! The hash of the last unknown block this peer has announced.
     uint256 hashLastUnknownBlock{};
+    // Recorded only from an actual validated header response, not version height.
+    bool m_numoneta_boundary_confirmed{false};
     //! The last full block we both have.
     const CBlockIndex* pindexLastCommonBlock{nullptr};
     //! The best header we have sent our peer.
@@ -557,6 +559,7 @@ public:
     util::Expected<void, std::string> FetchBlock(NodeId peer_id, const CBlockIndex& block_index) override
         EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     bool GetNodeStateStats(NodeId nodeid, CNodeStateStats& stats) const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
+    bool HasNumonetaBoundaryPeer() const override;
     std::vector<node::TxOrphanage::OrphanInfo> GetOrphanTransactions() override EXCLUSIVE_LOCKS_REQUIRED(!m_tx_download_mutex);
     PeerManagerInfo GetInfo() const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
     std::vector<PrivateBroadcast::TxBroadcastInfo> GetPrivateBroadcastInfo() const override EXCLUSIVE_LOCKS_REQUIRED(!m_peer_mutex);
@@ -1801,6 +1804,19 @@ PeerRef PeerManagerImpl::RemovePeer(NodeId id)
         m_peer_map.erase(it);
     }
     return ret;
+}
+
+bool PeerManagerImpl::HasNumonetaBoundaryPeer() const
+{
+    LOCK(cs_main);
+    const uint256 boundary{numoneta::historical::TIP};
+    return std::any_of(m_node_states.begin(), m_node_states.end(), [&](const auto& entry) {
+        const auto& state=entry.second;
+        const auto* best=state.pindexBestKnownBlock;
+        return state.m_numoneta_boundary_confirmed && best && best->phashBlock &&
+            best->nHeight==numoneta::historical::TIP_HEIGHT && best->GetBlockHash()==boundary &&
+            state.hashLastUnknownBlock.IsNull() && state.vBlocksInFlight.empty();
+    });
 }
 
 bool PeerManagerImpl::GetNodeStateStats(NodeId nodeid, CNodeStateStats& stats) const
@@ -3109,6 +3125,15 @@ void PeerManagerImpl::UpdatePeerStateForReceivedHeaders(CNode& pfrom, Peer& peer
     CNodeState *nodestate = State(pfrom.GetId());
 
     UpdateBlockAvailability(pfrom.GetId(), last_header.GetBlockHash());
+    // A height advertisement is insufficient: require the exact received header
+    // from a full-block-serving outbound/manual connection. Peer ownership and
+    // independent chainstate validation are additionally checked operationally.
+    nodestate->m_numoneta_boundary_confirmed =
+        m_chainman.GetConsensus().numoneta_historical &&
+        pfrom.IsManualOrFullOutboundConn() && !pfrom.fDisconnect &&
+        (peer.m_their_services & NODE_NETWORK) && !may_have_more_headers &&
+        last_header.nHeight==numoneta::historical::TIP_HEIGHT &&
+        last_header.GetBlockHash()==uint256{numoneta::historical::TIP};
 
     // From here, pindexBestKnownBlock should be guaranteed to be non-null,
     // because it is set in UpdateBlockAvailability. Some nullptr checks
