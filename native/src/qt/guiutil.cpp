@@ -149,7 +149,7 @@ void AddButtonShortcut(QAbstractButton* button, const QKeySequence& shortcut)
 bool parseBitcoinURI(const QUrl &uri, SendCoinsRecipient *out)
 {
     // return if URI is not valid or is no numoneta: URI
-    if(!uri.isValid() || uri.scheme() != QString("xnuva"))
+    if(!uri.isValid() || uri.scheme() != QString("numoneta"))
         return false;
 
     SendCoinsRecipient rv;
