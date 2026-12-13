@@ -26,6 +26,7 @@
 #include <policy/ephemeral_policy.h>
 #include <pow.h>
 #include <numoneta/forward_policy.h>
+#include <numoneta/hybrid_history.h>
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
@@ -820,6 +821,14 @@ static RPCHelpMan getblocktemplate()
                     {RPCResult::Type::NUM, "amount_atomic", "required amount in atomic units"},
                     {RPCResult::Type::STR_HEX, "scriptPubKey", "required destination script"},
                 }},
+                {RPCResult::Type::ARR, "numoneta_restitution_outputs", /*optional=*/true, "Signed manifest-authorized outputs, excluded from coinbasevalue; preserve listed indices if including redemption",
+                {
+                    {RPCResult::Type::OBJ, "", "", {
+                        {RPCResult::Type::NUM, "index", "Coinbase output index"},
+                        {RPCResult::Type::NUM, "amount_atomic", "Exact output amount"},
+                        {RPCResult::Type::STR_HEX, "scriptPubKey", "Exact marker or payout script"}
+                    }}
+                }},
                 {RPCResult::Type::STR, "longpollid", "an id to include with a request to longpoll on an update to this template"},
                 {RPCResult::Type::STR, "target", "The hash target"},
                 {RPCResult::Type::NUM_TIME, "mintime", "The minimum timestamp appropriate for the next block time, expressed in " + UNIX_EPOCH_TIME + ". Adjusted for the proposed BIP94 timewarp rule."},
@@ -1144,6 +1153,34 @@ static RPCHelpMan getblocktemplate()
     result.pushKV("transactions", std::move(transactions));
     result.pushKV("coinbaseaux", std::move(aux));
     result.pushKV("coinbasevalue", block.vtx[0]->vout[0].nValue);
+    if (IsNumonetaForward(int64_t{pindexPrev->nHeight}+1,consensusParams)) {
+        const auto dev=numoneta::candidate::DevelopmentScript(consensusParams);
+        const auto& vout=block.vtx[0]->vout;
+        const bool has_dev=dev && vout.size()>1 && vout[1].scriptPubKey==*dev;
+        if (has_dev) {
+            UniValue output(UniValue::VOBJ);
+            output.pushKV("amount_atomic",vout[1].nValue);
+            output.pushKV("scriptPubKey",HexStr(vout[1].scriptPubKey));
+            result.pushKV("numoneta_development",std::move(output));
+        }
+        const auto claim=numoneta::candidate::ParseRestitutionCoinbase(block,pindexPrev->nHeight+1,consensusParams);
+        if (!claim) throw JSONRPCError(RPC_INTERNAL_ERROR,"Invalid Numoneta template restitution");
+        if (claim->paid>0) {
+            UniValue outputs(UniValue::VARR);
+            const int witness=GetWitnessCommitmentIndex(block);
+            // Native assembler inserts only the optional placeholder and
+            // restitution pairs between ordinary and witness outputs.
+            for (size_t i=has_dev?2:1;i<vout.size();++i) {
+                if (static_cast<int>(i)==witness) continue;
+                UniValue out(UniValue::VOBJ);
+                out.pushKV("index",static_cast<uint64_t>(i));
+                out.pushKV("amount_atomic",vout[i].nValue);
+                out.pushKV("scriptPubKey",HexStr(vout[i].scriptPubKey));
+                outputs.push_back(std::move(out));
+            }
+            result.pushKV("numoneta_restitution_outputs",std::move(outputs));
+        }
+    }
     result.pushKV("longpollid", tip.GetHex() + ToString(nTransactionsUpdatedLast));
     result.pushKV("target", hashTarget.GetHex());
     result.pushKV("mintime", GetMinimumTime(pindexPrev, consensusParams.DifficultyAdjustmentInterval()));
@@ -1289,6 +1326,72 @@ static RPCHelpMan submitheader()
     };
 }
 
+static RPCHelpMan getnumonetarestitutionclaim()
+{
+    return RPCHelpMan{"getnumonetarestitutionclaim",
+        "Look up an immutable, previously authenticated NUMT entitlement and the digest its claimant must authorize. Does not create a claim or payment.",
+        {{"entitlement",RPCArg::Type::STR_HEX,RPCArg::Optional::NO,"Canonical underlying entitlement ID"}},
+        RPCResult{RPCResult::Type::OBJ,"","Manifest entry",{
+            {RPCResult::Type::STR_HEX,"digest","Genesis-bound authorization digest"},
+            {RPCResult::Type::NUM,"amount_atomic","Fixed approved amount"},
+            {RPCResult::Type::STR_HEX,"recipient_script","Fixed recipient script"},
+            {RPCResult::Type::NUM,"category","0 historical, 1 migration"},
+            {RPCResult::Type::NUM,"activation_height","Consensus activation height"},
+            {RPCResult::Type::BOOL,"active","Forward claim activation reached"}
+        }},
+        RPCExamples{HelpExampleCli("getnumonetarestitutionclaim","<entitlement-id>")},
+        [](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
+            auto& manager=EnsureAnyChainman(request.context);
+            const auto id=ParseHashV(request.params[0],"entitlement");
+            LOCK(cs_main);
+            const auto& params=manager.GetConsensus();
+            const auto it=params.numoneta_restitution_manifest.find(id);
+            if (it==params.numoneta_restitution_manifest.end())
+                throw JSONRPCError(RPC_INVALID_PARAMETER,"No authenticated NUMT entitlement with this ID");
+            UniValue result(UniValue::VOBJ);
+            result.pushKV("digest",numoneta::candidate::RestitutionDigest(params.hashGenesisBlock,id,it->second).GetHex());
+            result.pushKV("amount_atomic",it->second.amount);
+            result.pushKV("recipient_script",HexStr(it->second.recipient_script));
+            result.pushKV("category",static_cast<int>(it->second.category));
+            result.pushKV("activation_height",params.numoneta_restitution_height);
+            const auto* tip=manager.ActiveTip();
+            result.pushKV("active",tip && IsNumonetaForward(int64_t{tip->nHeight}+1,params) &&
+                int64_t{tip->nHeight}+1>=params.numoneta_restitution_height);
+            return result;
+        }};
+}
+static RPCHelpMan submitnumonetarestitution()
+{
+    return RPCHelpMan{"submitnumonetarestitution",
+        "Queue a signed manifest-authorized entitlement for local native work-block inclusion. No payment occurs until block acceptance. The queue is memory-only and a claimant can resubmit after restart.",
+        {{"entitlement",RPCArg::Type::STR_HEX,RPCArg::Optional::NO,"Canonical underlying entitlement ID"},
+         {"signature",RPCArg::Type::STR_HEX,RPCArg::Optional::NO,"DER signature over the approved claim digest"}},
+        RPCResult{RPCResult::Type::BOOL,"","Accepted for local inclusion; not payment confirmation"},
+        RPCExamples{HelpExampleCli("submitnumonetarestitution","<entitlement-id> <signature>")},
+        [](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
+            auto& manager=EnsureAnyChainman(request.context);
+            const auto id=ParseHashV(request.params[0],"entitlement");
+            const auto hex=request.params[1].get_str();
+            if (hex.empty() || hex.size()>144 || !IsHex(hex))
+                throw JSONRPCError(RPC_INVALID_PARAMETER,"Invalid restitution signature encoding");
+            auto sig=ParseHex(hex);
+            LOCK(cs_main);
+            auto& cs=manager.ActiveChainstate();
+            const auto* tip=cs.m_chain.Tip();
+            const auto& params=manager.GetConsensus();
+            if (!tip || manager.IsInitialBlockDownload() || manager.m_blockman.LoadingBlocks() ||
+                tip!=manager.m_best_header || tip->nHeight==std::numeric_limits<int>::max())
+                throw JSONRPCError(RPC_CLIENT_IN_INITIAL_DOWNLOAD,"NUMT claim submission requires synchronized verified tip");
+            const auto parent=numoneta::candidate::RestitutionParentRecord(*tip,cs.CoinsTip(),params);
+            if (!parent || !numoneta::candidate::BuildRestitutionCandidate(
+                    params,tip->nHeight+1,id,sig,*parent,cs.CoinsTip()))
+                throw JSONRPCError(RPC_VERIFY_REJECTED,"Inactive, unknown, already redeemed or unauthorized NUMT claim");
+            manager.m_numoneta_restitution_pending.insert_or_assign(id,std::move(sig));
+            if (auto* pool=cs.GetMempool()) pool->AddTransactionsUpdated(1);
+            return true;
+        }};
+}
+
 void RegisterMiningRPCCommands(CRPCTable& t)
 {
     static const CRPCCommand commands[]{
@@ -1297,6 +1400,8 @@ void RegisterMiningRPCCommands(CRPCTable& t)
         {"mining", &prioritisetransaction},
         {"mining", &getprioritisedtransactions},
         {"mining", &getblocktemplate},
+        {"mining", &getnumonetarestitutionclaim},
+        {"mining", &submitnumonetarestitution},
         {"mining", &submitblock},
         {"mining", &submitheader},
 

@@ -1052,6 +1052,11 @@ public:
 
     ValidationCache m_validation_cache;
 
+    // Authenticated requests waiting for local work-block inclusion. Each
+    // manifest ID may occupy one slot; never a payment/consensus authority.
+    // In-memory only; claimants can resubmit after restart without expiry.
+    std::map<uint256,std::vector<unsigned char>> m_numoneta_restitution_pending GUARDED_BY(cs_main);
+
     /**
      * Whether initial block download (IBD) is ongoing.
      *

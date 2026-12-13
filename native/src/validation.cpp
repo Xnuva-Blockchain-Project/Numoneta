@@ -2937,9 +2937,15 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         const auto expected=GetNextWorkRequired(pindex->pprev,&block,monetary_params);
         if (!expected || expected!=block.nBits)
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-target");
-        // Unsigned mining template checks must not require a mined nonce.
-        // This exception is local-only and cannot persist a proof record.
-        if (fJustCheck && !verify_forward_pow && !verified_undo && restitution->claims.empty()) return true;
+        const auto category_claim=previous->format>=2 ?
+            std::optional{std::pair{claim->public_subsidy,claim->development_subsidy}} : std::nullopt;
+        auto history=numoneta::candidate::AdvanceVerifiedHistory(
+            previous->history,block,expected,std::nullopt,*issued,category_claim);
+        if (!history || !numoneta::candidate::ApplyRestitution(*history,*previous,*restitution,view,monetary_params))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-restitution-transition");
+        // Unsigned templates still validate claim authorization and overlap.
+        // Do not stage any history unless actual work has been authenticated.
+        if (fJustCheck && !verify_forward_pow && !verified_undo) return true;
         try {
             const auto proof=xnuva::ValidateProofOfWork(block,pindex->pprev,
                 monetary_params,m_blockman.RandomXContexts());
@@ -2950,12 +2956,6 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         } catch (const std::exception&) {
             return state.Error("Numoneta forward proof verification unavailable");
         }
-        const auto category_claim=previous->format>=2 ?
-            std::optional{std::pair{claim->public_subsidy,claim->development_subsidy}} : std::nullopt;
-        auto history=numoneta::candidate::AdvanceVerifiedHistory(
-            previous->history,block,expected,std::nullopt,*issued,category_claim);
-        if (!history || !numoneta::candidate::ApplyRestitution(*history,*previous,*restitution,view,monetary_params))
-            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-restitution-transition");
         if (!view.StageHybrid({previous->format,pindex->pprev->GetBlockHash(),*history}))
             return state.Error("Numoneta forward proof record inconsistent");
     }

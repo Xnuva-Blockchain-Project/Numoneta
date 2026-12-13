@@ -5,6 +5,8 @@
 #include <hash.h>
 #include <pubkey.h>
 #include <algorithm>
+#include <set>
+#include <utility>
 
 namespace numoneta::candidate {
 // NUMT-only redemption format. A zero-value OP_RETURN marker followed by
@@ -137,5 +139,44 @@ inline bool ApplyRestitution(HybridHistory& next,const HybridRecord& previous,
     for (const auto& item:plan.claims)
         if (!ledger.claims.emplace(RestitutionHash(item.underlying_id),item.exact_amount).second) return false;
     return true;
+}
+// The local producer and RPC use the exact consensus parser rather than a
+// second signature or amount rule. No real coinbase or UTXO is created.
+struct RestitutionCandidate {
+    std::vector<CTxOut> outputs;
+    RestitutionPlan plan;
+};
+inline std::optional<RestitutionCandidate> BuildRestitutionCandidate(
+    const Consensus::Params& params,int height,const uint256& id,
+    const std::vector<unsigned char>& signature,const HybridRecord& parent,
+    const CCoinsViewCache& view)
+{
+    const auto entry=params.numoneta_restitution_manifest.find(id);
+    if (entry==params.numoneta_restitution_manifest.end() ||
+        signature.empty() || signature.size()>72 ||
+        !parent.WellFormed() || parent.history.height!=height-1 ||
+        view.GetBestBlock()!=parent.history.block) return {};
+    const auto& item=entry->second;
+    const CScript destination(item.recipient_script.begin(),item.recipient_script.end());
+    std::vector<CTxOut> outputs{
+        CTxOut{0,CScript()<<OP_RETURN<<HRR_TAG<<std::vector<unsigned char>(id.begin(),id.end())<<signature},
+        CTxOut{item.amount,destination}};
+    CMutableTransaction cb;
+    cb.vin.resize(1);
+    cb.vin[0].prevout.SetNull();
+    cb.vin[0].scriptSig=CScript()<<height<<OP_0;
+    cb.vout={CTxOut{0,CScript()<<OP_RETURN},CTxOut{0,CScript()<<OP_RETURN}};
+    cb.vout.insert(cb.vout.end(),outputs.begin(),outputs.end());
+    CBlock fixture;
+    fixture.nVersion=1;
+    fixture.vtx.push_back(MakeTransactionRef(std::move(cb)));
+    auto plan=ParseRestitutionCoinbase(fixture,height,params);
+    if (!plan || plan->claims.size()!=1) return {};
+    auto scratch=parent.history;
+    if (!scratch.restitution) return {};
+    scratch.restitution->claims.clear();
+    // Only the predicate is used here; no synthetic history is persisted.
+    if (!ApplyRestitution(scratch,parent,*plan,view,params)) return {};
+    return RestitutionCandidate{std::move(outputs),std::move(*plan)};
 }
 } // namespace numoneta::candidate

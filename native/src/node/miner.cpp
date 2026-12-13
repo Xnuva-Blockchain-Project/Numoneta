@@ -151,6 +151,37 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     pblock->nTime = TicksSinceEpoch<std::chrono::seconds>(NodeClock::now());
     m_lock_time_cutoff = pindexPrev->GetMedianTimePast();
 
+    // Select at most one fixed entitlement per native template in canonical
+    // ID order. The consensus path supports multiple claims per work block.
+    // Allocation itself is already fixed globally; inclusion order cannot
+    // reduce another claimant's entitlement. Re-evaluate on every template.
+    std::vector<CTxOut> restitution_outputs;
+    const auto& profile=chainparams.GetConsensus();
+    auto& pending=m_chainstate.m_chainman.m_numoneta_restitution_pending;
+    if (!pending.empty() && nHeight>=profile.numoneta_restitution_height) {
+        const auto parent=numoneta::candidate::RestitutionParentRecord(
+            *pindexPrev,m_chainstate.CoinsTip(),profile);
+        if (parent) {
+            for (const auto& [id,signature]:pending) {
+                auto candidate=numoneta::candidate::BuildRestitutionCandidate(
+                    profile,nHeight,id,signature,*parent,m_chainstate.CoinsTip());
+                if (!candidate) continue; // redeemed or inactive on this branch
+                size_t extra_weight=4*GetSerializeSize(CTxOut{0,CScript()<<OP_RETURN})+36;
+                uint64_t extra_sigops=0;
+                for (const auto& output:candidate->outputs) {
+                    extra_weight+=WITNESS_SCALE_FACTOR*GetSerializeSize(output);
+                    extra_sigops+=WITNESS_SCALE_FACTOR*output.scriptPubKey.GetSigOpCount(false);
+                }
+                if (nBlockWeight+extra_weight>m_options.nBlockMaxWeight ||
+                    nBlockSigOpsCost+extra_sigops>MAX_BLOCK_SIGOPS_COST) continue;
+                nBlockWeight+=extra_weight;
+                nBlockSigOpsCost+=extra_sigops;
+                restitution_outputs=std::move(candidate->outputs);
+                break;
+            }
+        }
+    }
+
     if (m_mempool) {
         LOCK(m_mempool->cs);
         m_mempool->StartBlockBuilding();
@@ -209,6 +240,20 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
             coinbaseTx.vout.emplace_back(reward->split.development, *recipient);
             coinbase_tx.required_outputs.push_back(coinbaseTx.vout.back());
         }
+    }
+
+    if (!restitution_outputs.empty()) {
+        if (coinbaseTx.vout.size()==1) {
+            // Keep index 1 reserved for the ordinary development slot.
+            coinbaseTx.vout.emplace_back(0,CScript()<<OP_RETURN);
+            coinbase_tx.required_outputs.push_back(coinbaseTx.vout.back());
+        }
+        for (const auto& output:restitution_outputs) {
+            coinbaseTx.vout.push_back(output);
+            coinbase_tx.required_outputs.push_back(output);
+        }
+        // Restitution is a separate allowance; never enlarge the miner's
+        // freely spendable block_reward_remaining by the claim amount.
     }
 
     // Start the coinbase scriptSig with the block height as required by BIP34.

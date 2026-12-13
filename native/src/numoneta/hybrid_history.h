@@ -34,6 +34,28 @@ inline std::optional<HybridHistory> HistoricalProofAnchor(const CBlockIndex& par
     return result;
 }
 
+// Shared producer/RPC parent lookup. At first revival construct only the
+// same canonical historical anchor that ConnectBlock will stage.
+inline std::optional<HybridRecord> RestitutionParentRecord(
+    const CBlockIndex& parent,const CCoinsViewCache& view,const Consensus::Params& params)
+{
+    if (!IsNumonetaForward(int64_t{parent.nHeight}+1,params) ||
+        !parent.IsValid(BLOCK_VALID_SCRIPTS) ||
+        view.GetBestBlock()!=parent.GetBlockHash()) return {};
+    if (parent.nHeight==historical::TIP_HEIGHT) {
+        auto history=HistoricalProofAnchor(parent,profundus::HISTORICAL);
+        if (!history || !params.numoneta_six_phase_emission) return {};
+        history->issued_categories=EmissionCeilings{};
+        history->restitution=RestitutionLedger{};
+        return HybridRecord{3,uint256{},*history};
+    }
+    auto record=view.GetHybridAt(parent.GetBlockHash());
+    if (!record || record->format!=3 || !record->WellFormed() ||
+        record->history.height!=parent.nHeight || record->history.block!=parent.GetBlockHash() ||
+        record->history.proven_work!=parent.nChainWork) return {};
+    return record;
+}
+
 // Caller must supply a fully authenticated proof and checked reward claim.
 // Never call on unverified headers or use this as a proof validity test.
 inline std::optional<HybridHistory> AdvanceVerifiedHistory(
