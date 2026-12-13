@@ -34,16 +34,16 @@
   <string>????</string>
 
   <key>CFBundleExecutable</key>
-  <string>Bitcoin-Qt</string>
+  <string>Numoneta-Qt</string>
 
   <key>CFBundleName</key>
-  <string>Xnuva Core</string>
+  <string>Numoneta Core</string>
 
   <key>LSHasLocalizedDisplayName</key>
   <true/>
 
   <key>CFBundleIdentifier</key>
-  <string>org.europazeus.XnuvaCore</string>
+  <string>org.europazeus.NumonetaCore</string>
 
   <key>CFBundleURLTypes</key>
   <array>
@@ -51,10 +51,10 @@
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>CFBundleURLName</key>
-      <string>org.europazeus.XnuvaPayment</string>
+      <string>org.europazeus.NumonetaPayment</string>
       <key>CFBundleURLSchemes</key>
       <array>
-        <string>xnuva</string>
+        <string>numoneta</string>
       </array>
     </dict>
   </array>
