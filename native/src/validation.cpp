@@ -2061,7 +2061,16 @@ void Chainstate::CheckForkWarningConditions()
         return;
     }
 
-    if (m_chainman.m_best_invalid && m_chainman.m_best_invalid->nChainWork > m_chain.Tip()->nChainWork + (GetBlockProof(*m_chain.Tip()) * 6)) {
+    // As in Uminta, measure the warning threshold using the latest work
+    // proof, not the target of a forward stake block.
+    const CBlockIndex* tip = m_chain.Tip();
+    const CBlockIndex* work_tip = tip;
+    while (work_tip && work_tip->nHeight > 175168 &&
+           numoneta::candidate::DeclaresStake(work_tip->nVersion)) {
+        work_tip = work_tip->pprev;
+    }
+    if (tip && work_tip && m_chainman.m_best_invalid &&
+        m_chainman.m_best_invalid->nChainWork > tip->nChainWork + (GetBlockProof(*work_tip) * 6)) {
         LogWarning("Found invalid chain more than 6 blocks longer than our best chain. This could be due to database corruption or consensus incompatibility with peers.");
         m_chainman.GetNotifications().warningSet(
             kernel::Warning::LARGE_WORK_INVALID_CHAIN,
