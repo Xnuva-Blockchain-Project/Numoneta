@@ -2809,6 +2809,45 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
             return state.Error("Numoneta historical hybrid anchor unavailable");
     }
 
+    // Record only the existing contextual PoW path. The candidate hybrid
+    // target and detached stake proof require a separate consensus transition.
+    if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
+        pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        if (numoneta::candidate::DeclaresStake(block.nVersion))
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-stake-not-active");
+        const auto previous=view.GetHybridAt(pindex->pprev->GetBlockHash());
+        const auto reward=numoneta::candidate::ForwardReward(pindex->nHeight,monetary_params);
+        const auto recipient=numoneta::candidate::DevelopmentScript(monetary_params);
+        if (!previous || !reward || !recipient)
+            return state.Error("Numoneta forward accounting context unavailable");
+        const auto claim=numoneta::candidate::AccountMiningClaim(*block.vtx[0],*reward,*recipient,nFees);
+        if (!claim)
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-claim");
+        const auto issued=numoneta::candidate::AccumulateMiningIssuance(
+            previous->history.ordinary_issued,*claim,*reward);
+        if (!issued)
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-issuance");
+        // ConnectBlock just-check can be used without contextual proof checks.
+        // Explicitly verify the native work before staging any proof record.
+        const auto expected=GetNextWorkRequired(pindex->pprev,&block,monetary_params);
+        if (!expected || expected!=block.nBits)
+            return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-target");
+        try {
+            const auto proof=xnuva::ValidateProofOfWork(block,pindex->pprev,
+                monetary_params,m_blockman.RandomXContexts());
+            if (proof==xnuva::PoWValidationResult::INVALID)
+                return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS,"numt-invalid-work-proof");
+            if (proof==xnuva::PoWValidationResult::CONTEXT_UNAVAILABLE)
+                return state.Error("Numoneta forward proof context unavailable");
+        } catch (const std::exception&) {
+            return state.Error("Numoneta forward proof verification unavailable");
+        }
+        const auto history=numoneta::candidate::AdvanceVerifiedHistory(
+            previous->history,block,expected,std::nullopt,*issued);
+        if (!history || !view.StageHybrid({1,pindex->pprev->GetBlockHash(),*history}))
+            return state.Error("Numoneta forward proof record inconsistent");
+    }
+
     if (fJustCheck) {
         return true;
     }
