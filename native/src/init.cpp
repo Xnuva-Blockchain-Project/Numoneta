@@ -902,6 +902,13 @@ bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
     }
 #elif defined(NUMONETA_FULL_REPLAY_QUALIFICATION)
     const auto& consensus = Params().GetConsensus();
+#ifdef NUMONETA_MAINNET_REVIVAL
+    if (!consensus.numoneta_historical || !consensus.numoneta_forward ||
+        !consensus.numoneta_shield.Valid() || consensus.numoneta_development_script.empty() ||
+        args.GetBoolArg("-numonetahistoricalqualification", false))
+        return InitError(Untranslated("Numoneta revival requires the complete fixed mainnet profile. Use a historical-only build for offline replay."));
+    // Normal runtime retains ordinary network, wallet and IBD safeguards.
+#else
     if (!args.GetBoolArg("-numonetahistoricalqualification", false) ||
         !consensus.numoneta_historical || consensus.numoneta_forward ||
         args.GetBoolArg("-networkactive", true) || args.GetBoolArg("-server", true) ||
@@ -913,6 +920,7 @@ bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
         !args.GetArgs("-ipcbind").empty()) {
         return InitError(Untranslated("Numoneta historical qualification requires explicit offline archive replay, full script checks, wallet and RPC disabled, and stop after import."));
     }
+#endif
 #else
     return InitError(Untranslated("Numoneta native integration: node startup disabled pending historical replay qualification."));
 #endif
@@ -2065,7 +2073,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         ImportBlocks(chainman, vImportFiles);
 #if defined(NUMONETA_REPLAY_LINK_ONLY) || defined(NUMONETA_FULL_REPLAY_QUALIFICATION)
         // Compare the native replay against the authenticated historical reference.
-        if (!numoneta::ReportHistoricalReplay(chainman, args.GetArgs("-loadblock").empty())) node.exit_status = EXIT_FAILURE;
+        if (!chainman.GetConsensus().numoneta_forward &&
+            !numoneta::ReportHistoricalReplay(chainman, args.GetArgs("-loadblock").empty())) node.exit_status = EXIT_FAILURE;
 #endif
         WITH_LOCK(::cs_main, chainman.UpdateIBDStatus());
         if (args.GetBoolArg("-stopafterblockimport", DEFAULT_STOPAFTERBLOCKIMPORT)) {

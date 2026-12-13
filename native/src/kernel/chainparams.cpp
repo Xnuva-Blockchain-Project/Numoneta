@@ -83,11 +83,14 @@ public:
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.numoneta_historical = true;
-        // Existing Profundus donor settings for engineering preparation only.
-        // Historical retarget parameters below remain untouched.
+        // Fixed revival profile; offline historical qualification builds
+        // retain the historical-only boundary. No runtime consensus toggle.
+#ifdef NUMONETA_MAINNET_REVIVAL
+        consensus.numoneta_forward = true;
+#else
         consensus.numoneta_forward = false;
-        // Approved first-revival Shield profile. The overall forward hold
-        // remains until the integrated candidate is qualified.
+#endif
+        // Shield activates with the first accepted revival block.
         consensus.numoneta_shield = {Consensus::Params::NumonetaShieldParams::Encoding::genesis_bound_v2_candidate,
             175169, 1, 16};
         consensus.numoneta_forward_pow_limit = uint256{"0007ffff00000000000000000000000000000000000000000000000000000000"};
@@ -109,7 +112,7 @@ public:
         // Owner-generated and supplied NUMT development treasury, 13 December 2026.
         // TBQoTp3BkcYmJn7TKUWTdSAkHoP2z6CPLN (mainnet P2PKH, prefix 65).
         consensus.numoneta_development_script = {0x76, 0xa9, 0x14, 0x0f, 0xcf, 0x4a, 0xa8, 0xa4, 0xf9, 0x73, 0x76, 0x36, 0x24, 0xbc, 0x96, 0xd9, 0xd1, 0xe9, 0xbb, 0x2c, 0x2a, 0xff, 0x9a, 0x88, 0xac};
-        // Recipient configured; independent forward activation hold unchanged.
+        // Recipient configured; historical rules remain unchanged.
         consensus.nSubsidyHalvingInterval = 800000;
         consensus.BIP34Height = 227931;
         consensus.BIP34Hash = uint256{};

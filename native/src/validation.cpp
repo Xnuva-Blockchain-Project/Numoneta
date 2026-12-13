@@ -4902,6 +4902,32 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
         if (!min_pow_checked || !parent->IsValid(BLOCK_VALID_SCRIPTS) ||
             (parent!=ActiveTip() && !fRequested))
             return state.Error("Numoneta forward parent or work threshold unavailable");
+        // Before first acceptance, audit the actual canonical historical UTXO
+        // set, not the entire historical chain again. A prior authenticated
+        // activation anchor records successful completion on this boundary.
+        if (parent->nHeight==numoneta::historical::TIP_HEIGHT &&
+            !ActiveChainstate().CoinsTip().GetHybridAt(parent->GetBlockHash())) {
+            auto& cs=ActiveChainstate();
+            if (parent!=ActiveTip() || cs.CoinsTip().GetBestBlock()!=parent->GetBlockHash())
+                return state.Error("Numoneta Shield historical compatibility requires canonical boundary");
+            if (!cs.FlushStateToDisk(state,FlushStateMode::FORCE_FLUSH)) return false;
+            auto cursor=cs.CoinsDB().Cursor();
+            if (!cursor || cursor->GetBestBlock()!=parent->GetBlockHash())
+                return state.Error("Numoneta Shield compatibility cursor unavailable");
+            uint64_t checked=0;
+            while (cursor->Valid()) {
+                Coin coin;
+                if (m_interrupt || !cursor->GetValue(coin) || coin.IsSpent())
+                    return state.Error("Numoneta Shield historical compatibility scan interrupted");
+                const auto& script=coin.out.scriptPubKey;
+                if (script.size()==34 && script[0]==OP_2 && script[1]==32)
+                    return state.Error("Numoneta Shield historical reserved-output collision; activation refused");
+                ++checked;
+                cursor->Next();
+            }
+            LogInfo("NUMT_SHIELD_BOUNDARY_COMPATIBILITY checked=%llu reserved_collisions=0 parent=%s",
+                static_cast<unsigned long long>(checked),parent->GetBlockHash().GetHex());
+        }
         if (!CheckBlock(block,state,GetConsensus()) ||
             !ContextualCheckBlockHeader(block,state,m_blockman,*this,parent,true) ||
             !ContextualCheckBlock(block,state,*this,parent)) return false;

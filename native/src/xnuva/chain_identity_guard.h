@@ -10,6 +10,7 @@
 #include <validation.h>
 #include <xnuva/chain_identity_security.h>
 #include <numoneta/historical.hpp>
+#include <numoneta/hybrid_history.h>
 
 #include <stdexcept>
 #include <vector>
@@ -32,8 +33,7 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
 
     if (chainman.GetConsensus().numoneta_historical) {
         // Replace donor fingerprints with Numoneta's authenticated boundary.
-        // Monetary/block-production integration must be complete before
-        // mainnet mining is enabled. Do not remove this release interlock.
+        // Preserve all immutable chain, authenticated tip and runtime guards.
         if (!chainman.GetConsensus().numoneta_forward)
             throw std::runtime_error("NUMONETA MINING SAFETY: revival disabled");
         const CChain& chain = chainman.ActiveChain();
@@ -46,9 +46,17 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
             boundary->nChainWork != UintToArith256(uint256{"00000000000000000000000000000000000000000000000000048f2b9dfa1d51"}) ||
             tip->nChainWork < boundary->nChainWork)
             throw std::runtime_error("NUMONETA MINING SAFETY: historical identity or chainwork mismatch");
-        // Independent release gate: production parameters, wallet and
-        // actual block acceptance must be qualified before enabling mining.
-        throw std::runtime_error("NUMONETA MINING SAFETY: production qualification required");
+        const auto& params=chainman.GetConsensus();
+        const auto& coins=chainman.ActiveChainstate().CoinsTip();
+        if (!tip->IsValid(BLOCK_VALID_SCRIPTS) || tip!=chainman.m_best_header ||
+            coins.GetBestBlock()!=tip->GetBlockHash() ||
+            tip->nHeight==std::numeric_limits<int>::max() ||
+            !params.NumonetaShieldActive(tip->nHeight+1) ||
+            !numoneta::candidate::ForwardReward(tip->nHeight+1,params))
+            throw std::runtime_error("NUMONETA MINING SAFETY: incomplete authenticated forward profile");
+        if (tip!=boundary && !numoneta::candidate::CompareStoredHybrid(coins,*tip,*tip))
+            throw std::runtime_error("NUMONETA MINING SAFETY: authenticated hybrid history unavailable");
+        return;
     }
     const uint256 expected_block1{MAINNET_BLOCK1};
     const uint256 expected_anchor{MAINNET_BURIED_ANCHOR};

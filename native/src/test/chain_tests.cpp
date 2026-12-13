@@ -90,9 +90,19 @@ BOOST_AUTO_TEST_CASE(chain_test)
 // Forward stake tips must use the preceding actual work target instead.
 BOOST_AUTO_TEST_CASE(numoneta_equivalent_work_time)
 {
-    const auto inactive = CreateChainParams(*m_node.args, ChainType::MAIN)->GetConsensus();
-    BOOST_REQUIRE(inactive.numoneta_historical);
-    BOOST_REQUIRE(!inactive.numoneta_forward);
+    const auto configured = CreateChainParams(*m_node.args, ChainType::MAIN)->GetConsensus();
+    BOOST_REQUIRE(configured.numoneta_historical);
+#ifdef NUMONETA_MAINNET_REVIVAL
+    BOOST_REQUIRE(configured.numoneta_forward);
+    BOOST_CHECK(!configured.NumonetaShieldActive(175168));
+    BOOST_CHECK(configured.NumonetaShieldActive(175169));
+    BOOST_CHECK_EQUAL(configured.numoneta_shield.protected_cost,1U);
+    BOOST_CHECK_EQUAL(configured.numoneta_shield.block_limit,16U);
+#else
+    BOOST_REQUIRE(!configured.numoneta_forward);
+#endif
+    auto inactive=configured;
+    inactive.numoneta_forward=false;
     BOOST_CHECK_EQUAL(inactive.nPowTargetSpacing, 60);
     BOOST_CHECK_EQUAL(inactive.numoneta_forward_spacing, 120);
     auto params = inactive;

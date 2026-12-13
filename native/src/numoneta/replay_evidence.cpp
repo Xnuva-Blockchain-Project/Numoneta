@@ -90,6 +90,8 @@ bool ReportHistoricalReplay(ChainstateManager& chainman, bool genesis_only)
         chainwork == "00000000000000000000000000000000000000000000000000048f2b9dfa1d51" &&
         transactions == 177886 && count == 177933 && total == 14500000017516700LL &&
         digest == "934e967cf542f38b0f4dfbd0b939d3b9789b288027efed0303adef187d91674a";
+    // Shield compatibility is also checked by native admission at the
+    // first forward block. Report the same exact reserved format here.
     uint64_t stake_marker_collisions{0};
     for (const auto* index = tip; index; index = index->pprev) {
         if (static_cast<uint32_t>(index->nVersion) & (uint32_t{1} << 26)) {
