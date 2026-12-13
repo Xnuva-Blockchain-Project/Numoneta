@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <numoneta/stake_validation.h>
+#include <numoneta/hybrid_history.h>
+#include <numoneta/hybrid_record.h>
+
+namespace numoneta::candidate {
+// Held full-proof composition interface. The host must authenticate scripts,
+// undo, witness commitments and cumulative Shield authorization before calling.
+// Work proof is supplied only by the native contextual RandomX verifier.
+// Do not expose this interface to RPC, peer messages or header-only admission.
+struct HybridAdmission {
+    StakeAuthorization status{StakeAuthorization::LocalError};
+    std::optional<HybridRecord> record;
+    std::vector<CAmount> eligibility;
+    size_t reward_index{0};
+};
+
+inline HybridAdmission ComposeVerifiedHybrid(
+    const CBlock& block, std::span<const unsigned char> detached_signature,
+    const Consensus::Params& params, const CBlockIndex& parent,
+    const CCoinsViewCache& parent_view, const CBlockUndo& undo,
+    const HybridRecord& parent_record, const StakeKernelPolicy& stake_policy,
+    uint32_t expected_bits, bool native_work_verified)
+{
+    using S=StakeAuthorization;
+    const auto invalid=[] {return HybridAdmission{S::Invalid,{},{},0};};
+    try {
+        if (!params.numoneta_historical || !params.numoneta_forward ||
+            !parent.phashBlock || !parent.IsValid(BLOCK_VALID_SCRIPTS) ||
+            parent.nHeight==std::numeric_limits<int>::max() ||
+            parent.nHeight<historical::TIP_HEIGHT ||
+            parent_view.GetBestBlock()!=parent.GetBlockHash() ||
+            !parent_record.WellFormed() ||
+            parent_record.history.block!=parent.GetBlockHash() ||
+            parent_record.history.height!=parent.nHeight) return {};
+        const auto saved=parent_view.GetHybridAt(parent.GetBlockHash());
+        if (!saved || *saved!=parent_record) return {};
+        const auto* boundary=parent.GetAncestor(historical::TIP_HEIGHT);
+        if (!boundary || boundary->GetBlockHash()!=uint256{historical::TIP}) return {};
+        if (!expected_bits || block.nBits!=expected_bits ||
+            block.hashPrevBlock!=parent.GetBlockHash() ||
+            block.GetBlockTime()<=parent.GetMedianTimePast() ||
+            block.vtx.empty() || undo.vtxundo.size()!=block.vtx.size()-1)
+            return invalid();
+        for (const auto& tx:block.vtx) if (!tx) return invalid();
+        bool mutated=false;
+        if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated)
+            return invalid();
+        const auto reward=ForwardReward(parent.nHeight+1,params);
+        const auto recipient=DevelopmentScript(params);
+        if (!reward || !recipient) return {};
+        const bool stake=DeclaresStake(block.nVersion);
+        std::optional<COutPoint> kernel;
+        std::vector<CAmount> eligible;
+        CAmount issued=0;
+        if (stake) {
+            if (native_work_verified || detached_signature.empty() ||
+                detached_signature.size()>PROTECTED_STAKE_WITNESS_BYTES) return invalid();
+            StakeEnvelope envelope{block,std::string(
+                reinterpret_cast<const char*>(detached_signature.data()),detached_signature.size())};
+            auto result=CheckStakeEnvelope(envelope,stake_policy,params,parent,parent_view,
+                undo,parent_record.history.modifier,expected_bits,
+                parent_record.history.ordinary_issued,*reward,*recipient);
+            if (result.status!=S::Valid) return {result.status,{},{},0};
+            if (!result.claim || !result.kernel) return {};
+            kernel=result.kernel;
+            issued=result.claim->ordinary_issued;
+            eligible=std::move(result.claim->eligibility);
+        } else {
+            if (!detached_signature.empty()) return invalid();
+            if (!native_work_verified) return {};
+            const auto fees=FeesFromUndo(block,undo);
+            if (!fees) return invalid();
+            const auto claim=AccountMiningClaim(*block.vtx[0],*reward,*recipient,*fees);
+            auto values=MiningRewardEligibility(*block.vtx[0],*reward,*recipient,*fees);
+            if (!claim || !values) return invalid();
+            const auto total=AccumulateMiningIssuance(parent_record.history.ordinary_issued,*claim,*reward);
+            if (!total) return invalid();
+            issued=*total;
+            eligible=std::move(*values);
+        }
+        const auto history=AdvanceVerifiedHistory(parent_record.history,block,
+            expected_bits,kernel,issued);
+        if (!history) return invalid();
+        HybridRecord record{1,parent.GetBlockHash(),*history};
+        if (!record.Follows(parent_record)) return {};
+        return {S::Valid,record,std::move(eligible),stake?size_t{1}:size_t{0}};
+    } catch (...) {return {};}
+}
+} // namespace numoneta::candidate
