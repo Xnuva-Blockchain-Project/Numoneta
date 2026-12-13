@@ -1,19 +1,13 @@
 name: Numoneta alpha cross-platform build
 on:
-  push:
-    branches: [development/christmas-alpha-20261211]
-    paths:
-      - 'native/**'
-      - 'programme/modules/**'
-      - 'modules/localisation/**'
-      - '.github/workflows/numoneta-alpha-build.yml'
-      - '.gitmodules'
+  # Development qualification is explicitly selected; full matrix is reserved
+  # for the exact final release candidate. No automatic builds on source pushes.
   workflow_dispatch:
     inputs:
       platform:
         description: Platform to qualify
         type: choice
-        default: all
+        default: ubuntu-x86_64
         options:
           - windows-and-macos
           - all
