@@ -281,7 +281,7 @@ void BitcoinGUI::createActions()
     tabGroup->addAction(sendCoinsAction);
 
     receiveCoinsAction = new QAction(platformStyle->SingleColorIcon(":/icons/receiving_addresses"), tr("&Receive"), this);
-    receiveCoinsAction->setStatusTip(tr("Request payments (generates QR codes and xnuva: URIs)"));
+    receiveCoinsAction->setStatusTip(tr("Request payments (generates QR codes and numoneta: URIs)"));
     receiveCoinsAction->setToolTip(receiveCoinsAction->statusTip());
     receiveCoinsAction->setCheckable(true);
     receiveCoinsAction->setShortcut(QKeySequence(QStringLiteral("Alt+3")));
@@ -351,7 +351,7 @@ void BitcoinGUI::createActions()
     usedReceivingAddressesAction->setStatusTip(tr("Show the list of used receiving addresses and labels"));
 
     openAction = new QAction(tr("Open &URI…"), this);
-    openAction->setStatusTip(tr("Open a xnuva: URI"));
+    openAction->setStatusTip(tr("Open a numoneta: URI"));
 
     m_open_wallet_action = new QAction(tr("Open Wallet"), this);
     m_open_wallet_action->setEnabled(false);
@@ -585,9 +585,9 @@ void BitcoinGUI::createMenuBar()
         m_numoneta_shield_dock=new QDockWidget(tr("Quantum Shield"),this);
         m_numoneta_shield_dock->setObjectName("numonetaQuantumShield");
         m_numoneta_shield_dock->setFeatures(QDockWidget::DockWidgetClosable|QDockWidget::DockWidgetMovable);
-        auto* page=new xnuva::gui::ShieldPage(
+        auto* page=new numoneta::gui::ShieldPage(
             [this] {
-                xnuva::gui::ShieldScope scope;
+                numoneta::gui::ShieldScope scope;
                 if (clientModel && walletFrame) {
                     if (auto* wallet=walletFrame->currentWalletModel()) {
                         scope.wallet=wallet->getWalletName();
@@ -597,8 +597,8 @@ void BitcoinGUI::createMenuBar()
                 scope.masked=isPrivacyModeActivated();
                 return scope;
             },
-            [node=&m_node](xnuva::gui::ShieldScope scope) {
-                xnuva::gui::ShieldSnapshot snapshot;
+            [node=&m_node](numoneta::gui::ShieldScope scope) {
+                numoneta::gui::ShieldSnapshot snapshot;
                 if (!scope.loaded) {
                     snapshot.status=QObject::tr("No wallet loaded");
                     return snapshot;
@@ -647,8 +647,8 @@ void BitcoinGUI::createMenuBar()
         addDockWidget(Qt::RightDockWidgetArea,m_numoneta_shield_dock);
         m_numoneta_shield_dock->hide();
         window_menu->addAction(m_numoneta_shield_dock->toggleViewAction());
-        connect(walletFrame,&WalletFrame::currentWalletSet,page,&xnuva::gui::ShieldPage::invalidate);
-        connect(m_mask_values_action,&QAction::toggled,page,&xnuva::gui::ShieldPage::invalidate);
+        connect(walletFrame,&WalletFrame::currentWalletSet,page,&numoneta::gui::ShieldPage::invalidate);
+        connect(m_mask_values_action,&QAction::toggled,page,&numoneta::gui::ShieldPage::invalidate);
     }
 #endif
 
