@@ -4498,7 +4498,7 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, BlockValidatio
     }
     const bool stake=IsForwardStake(block.nVersion,nHeight,consensusParams);
     if (stake) {
-        const auto target=numoneta::candidate::DeriveTarget(block.nBits,consensusParams.numoneta_stake_limit);
+        const auto target=::DeriveTarget(block.nBits,consensusParams.numoneta_stake_limit);
         if (nHeight<=numoneta::RANDOMX_ACTIVATION_HEIGHT || !target || target->GetCompact()!=block.nBits)
             return state.Invalid(BlockValidationResult::BLOCK_INVALID_HEADER,"numt-invalid-stake-target");
         // Exact target and signature require authenticated parent state and
