@@ -990,7 +990,7 @@ void SendCoinsDialog::coinControlChangeEdited(const QString& text)
         }
         else if (!IsValidDestination(dest)) // Invalid address
         {
-            ui->labelCoinControlChangeLabel->setText(tr("Warning: Invalid Xnuva address"));
+            ui->labelCoinControlChangeLabel->setText(tr("Warning: Invalid Numoneta address"));
         }
         else // Valid address
         {
