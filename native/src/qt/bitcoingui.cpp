@@ -633,10 +633,12 @@ void BitcoinGUI::createMenuBar()
                     snapshot.amounts[3]=format(values[3]);
                     snapshot.amounts[4]=format(total);
                     snapshot.held_amount=format(values[2]);
-                    // The held category is not a maturity classification.
-                    // Leave immature and eligible stake unavailable until qualified.
+                    if (!inventory["eligible_amount"].isNum()) throw std::runtime_error("Invalid eligible stake amount");
+                    const auto eligible=AmountFromValue(inventory["eligible_amount"]);
+                    if (!MoneyRange(eligible) || eligible>values[0]) throw std::runtime_error("Invalid eligible stake weight");
+                    snapshot.amounts[5]=format(eligible);
                     snapshot.status=QObject::tr("Verified protected inventory");
-                    snapshot.detail=QObject::tr("Other held holdings are coinbase outputs excluded from payment. Maturity and staking eligibility are not yet classified.");
+                    snapshot.detail=QObject::tr("Eligible stake is mature, unreserved consensus weight within available funds. Other held holdings are coinbase outputs excluded from payment.");
                 } catch (...) {
                     snapshot={};
                     snapshot.status=QObject::tr("Quantum Shield status unavailable");

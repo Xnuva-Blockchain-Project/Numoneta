@@ -4897,7 +4897,7 @@ void ChainstateManager::ReportHeadersPresync(int64_t height, int64_t timestamp)
 }
 
 /** Store block on disk. If dbp is non-nullptr, the file is known to already reside on disk */
-bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock, BlockValidationState& state, CBlockIndex** ppindex, bool fRequested, const FlatFilePos* dbp, bool* fNewBlock, bool min_pow_checked)
+bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock, BlockValidationState& state, CBlockIndex** ppindex, bool fRequested, const FlatFilePos* dbp, bool* fNewBlock, bool min_pow_checked, const std::function<bool()>& local_admission)
 {
     const CBlock& block = *pblock;
 
@@ -4974,6 +4974,9 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
             verified_anchor=overlay->GetHybridAt(parent->GetBlockHash());
         if (!verified_history || (candidate.nHeight==numoneta::RANDOMX_ACTIVATION_HEIGHT && !verified_anchor))
             return state.Error("Numoneta authenticated history unavailable");
+        // Recheck local production permission after expensive validation.
+        // Refusal is local, not consensus invalidity or a peer penalty.
+        if (local_admission && !local_admission()) return state.Error("Numoneta local producer admission revoked");
         pindex=m_blockman.AddToBlockIndex(block,m_best_header);
     } else if (!AcceptBlockHeader(block,state,&pindex,min_pow_checked)) return false;
     CheckBlockIndex();
@@ -5073,7 +5076,7 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
     return true;
 }
 
-bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool min_pow_checked, bool* new_block)
+bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool min_pow_checked, bool* new_block, const std::function<bool()>& local_admission)
 {
     AssertLockNotHeld(cs_main);
 
@@ -5091,10 +5094,11 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
         // malleability that cause CheckBlock() to fail; see e.g. CVE-2012-2459 and
         // https://lists.linuxfoundation.org/pipermail/bitcoin-dev/2019-February/016697.html.  Because CheckBlock() is
         // not very expensive, the anti-DoS benefits of caching failure (of a definitely-invalid block) are not substantial.
+        if (local_admission && !local_admission()) return false;
         bool ret = CheckBlock(*block, state, GetConsensus());
         if (ret) {
             // Store to disk
-            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, min_pow_checked);
+            ret = AcceptBlock(block, state, &pindex, force_processing, nullptr, new_block, min_pow_checked,local_admission);
         }
         if (!ret) {
             if (m_options.signals) {

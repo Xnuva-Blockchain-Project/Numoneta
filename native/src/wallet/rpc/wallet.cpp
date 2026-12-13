@@ -21,6 +21,8 @@
 #include <wallet/profundus_records.h>
 #include <interfaces/chain.h>
 #include <node/context.h>
+#include <net.h>
+#include <util/signalinterrupt.h>
 #include <validation.h>
 #include <addresstype.h>
 #include <util/strencodings.h>
@@ -1104,6 +1106,8 @@ static RPCHelpMan getprotectedwallet()
             {RPCResult::Type::NUM,"tracked_outputs","Tracked historical outputs"},
             {RPCResult::Type::STR,"coverage","Historical scan coverage"},
             {RPCResult::Type::NUM,"max_payment_inputs","Active Shield input budget"},
+            {RPCResult::Type::STR_AMOUNT,"eligible_amount","Mature unreserved consensus stake weight; subset of available funds"},
+            {RPCResult::Type::NUM,"eligible_outputs","Mature unreserved protected stake outpoints"},
             {RPCResult::Type::ARR,"spendable","Verified payment inputs",{
                 {RPCResult::Type::OBJ,"","Outpoint",{
                     {RPCResult::Type::STR_HEX,"txid","Transaction identifier"},
@@ -1137,7 +1141,74 @@ static RPCHelpMan getprotectedwallet()
             out.pushKV("max_payment_inputs",shield.Valid()?
                 std::min<uint64_t>(shield.block_limit/shield.protected_cost,profundus::tx::MAX_RECORDS):0);
             out.pushKV("spendable",spendable);
+            out.pushKV("eligible_amount",ValueFromAmount(inventory->eligible_amount));
+            out.pushKV("eligible_outputs",static_cast<uint64_t>(inventory->eligible.size()));
             return out;
+        }};
+}
+// Explicit bounded current-slot production. No future timestamp search.
+static RPCHelpMan stakeprotected()
+{
+    return RPCHelpMan{"stakeprotected",
+        "Attempt one current-slot protected stake using up to 16 mature wallet outputs. Requires an unlocked encrypted local wallet and a synchronized connected node. Returns null if no eligible kernel wins.",
+        {},
+        {RPCResult{RPCResult::Type::NONE,"","No current-slot stake"},
+         RPCResult{RPCResult::Type::STR_HEX,"","Accepted active-chain stake block hash"}},
+        RPCExamples{HelpExampleCli("stakeprotected","")},
+        [](const RPCHelpMan&,const JSONRPCRequest& request)->UniValue {
+            auto owner=GetWalletForJSONRPCRequest(request);
+            if (!owner) return UniValue::VNULL;
+            auto& manager=ProtectedProductionManager(*owner);
+            auto* node=owner->chain().context();
+            const auto online=[&] {
+                return node && node->connman && node->connman->GetNetworkActive() &&
+                    node->exit_status.load()==EXIT_SUCCESS &&
+                    !(node->shutdown_signal && *node->shutdown_signal) && !manager.m_interrupt;
+            };
+            if (!online() || node->connman->GetNodeCount(ConnectionDirection::Both)==0)
+                throw JSONRPCError(RPC_CLIENT_NOT_CONNECTED,"Protected staking requires an active peer");
+            owner->BlockUntilSyncedToCurrentChain();
+            const auto inventory=profundus::wallet_native::InspectTracked(manager,*owner);
+            if (!inventory || !inventory->full_rescan_covered)
+                throw JSONRPCError(RPC_WALLET_ERROR,"Protected staking requires reconciled wallet inventory");
+            {
+                LOCK(owner->cs_wallet);
+                if (owner->IsLocked()) throw JSONRPCError(RPC_WALLET_UNLOCK_NEEDED,"Unlock the protected wallet before staking");
+            }
+            const size_t count=std::min<size_t>(16,inventory->eligible.size());
+            for (size_t i=0;i<count;++i) {
+                if (!online()) return UniValue::VNULL;
+                const auto& point=inventory->eligible[i];
+                auto candidate=profundus::wallet_native::BuildStakeCandidate(manager,*owner,point);
+                if (!candidate) continue;
+                if (candidate->hashPrevBlock!=inventory->balance.tip) return UniValue::VNULL;
+                const auto hash=candidate->GetHash();
+                const auto parent=candidate->hashPrevBlock;
+                const auto admission=[&] {
+                    AssertLockHeld(cs_main);
+                    if (!online() || manager.IsInitialBlockDownload() || manager.m_blockman.LoadingBlocks() ||
+                        !manager.ActiveTip() || manager.ActiveTip()->GetBlockHash()!=parent ||
+                        manager.ActiveTip()!=manager.m_best_header) return false;
+                    TRY_LOCK(owner->cs_wallet,wallet_lock);
+                    if (!wallet_lock || owner->IsLocked() || owner->IsScanning() ||
+                        owner->GetLastBlockHash()!=parent || owner->IsLockedCoin(point)) return false;
+                    auto* pool=manager.ActiveChainstate().GetMempool();
+                    if (!pool) return false;
+                    LOCK(pool->cs);
+                    return !pool->GetConflictTx(point);
+                };
+                if (!online() || node->connman->GetNodeCount(ConnectionDirection::Both)==0) return UniValue::VNULL;
+                if (!manager.ProcessNewBlock(std::make_shared<const CBlock>(std::move(*candidate)),
+                        true,true,nullptr,admission))
+                    throw JSONRPCError(RPC_VERIFY_REJECTED,"Protected stake not admitted or permission expired");
+                LOCK(cs_main);
+                const auto* accepted=manager.m_blockman.LookupBlockIndex(hash);
+                if (!accepted || !manager.ActiveChain().Contains(accepted) ||
+                    !accepted->IsValid(BLOCK_VALID_SCRIPTS))
+                    return UniValue::VNULL;
+                return hash.GetHex();
+            }
+            return UniValue::VNULL;
         }};
 }
 #endif
@@ -1173,6 +1244,7 @@ std::span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &previewprotectedspend},
         {"wallet", &signprotectedspend},
         {"wallet", &getprotectedwallet},
+        {"wallet", &stakeprotected},
 #endif
         {"wallet", &importdescriptors},
         {"wallet", &importprunedfunds},

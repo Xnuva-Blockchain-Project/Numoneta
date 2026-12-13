@@ -493,6 +493,10 @@ if(NUMONETA_ENABLE_QUANTUMSHIELD)
   # The mandatory record flag and public custody operations remain held.
   target_compile_definitions(bitcoin_wallet PRIVATE NUMONETA_NATIVE_PROTECTED_CUSTODY=1)
   target_link_libraries(bitcoin_wallet PRIVATE profundus_wallet_keys OpenSSL::Crypto)
+  if(NUMONETA_FULL_CLIENT)
+    target_compile_definitions(bitcoin_wallet PRIVATE NUMONETA_NATIVE_SHIELD=1)
+    target_link_libraries(bitcoin_wallet PRIVATE xnuva::pos profundus_validation)
+  endif()
   # Native custody uses chainstate/mempool symbols, while node wallet/init
   # uses wallet symbols. Declare the actual static archive dependency cycle
   # so CMake repeats the strongly connected libraries on GNU/MinGW linkers.

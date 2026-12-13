@@ -11,6 +11,10 @@
 #include <consensus/tx_check.h>
 #include <consensus/consensus.h>
 #include <numoneta/historical.hpp>
+#include <numoneta/hybrid_difficulty.h>
+#include <numoneta/stake_auth.h>
+#include <consensus/merkle.h>
+#include <util/time.h>
 #include <txmempool.h>
 #include <script/interpreter.h>
 #include <set>
@@ -588,6 +592,118 @@ std::optional<CMutableTransaction> SignSpend(
 }
 
 namespace profundus::wallet_native {
+namespace {
+bool MatureProtectedStake(const Coin& coin,const Consensus::Params& params,int height)
+{
+    return !coin.IsSpent() && coin.ValidStakeEligibility() &&
+        coin.nHeight>=numoneta::RANDOMX_ACTIVATION_HEIGHT &&
+        params.numoneta_minimum_eligible>0 && params.numoneta_stake_maturity>0 &&
+        coin.stake_eligible>=params.numoneta_minimum_eligible &&
+        int64_t{height}-coin.nHeight>=params.numoneta_stake_maturity &&
+        (!coin.IsCoinBase() || numoneta::CoinbaseMature(true,coin.nHeight,height));
+}
+}
+std::optional<CBlock> BuildStakeCandidate(ChainstateManager& manager,
+    ::wallet::CWallet& owner,const COutPoint& point) noexcept
+{
+    using namespace numoneta::candidate;
+    try {
+        LOCK(cs_main);
+        TRY_LOCK(owner.cs_wallet,wallet_lock);
+        if (!wallet_lock || manager.m_interrupt || point.IsNull() || owner.IsLockedCoin(point)) return {};
+        const auto record=NativeRecord(manager,owner);
+        if (!record) return {};
+        auto& cs=manager.ActiveChainstate();
+        auto* parent=cs.m_chain.Tip();
+        auto* pool=cs.GetMempool();
+        const auto& params=manager.GetConsensus();
+        if (!parent || !pool || parent->nHeight==std::numeric_limits<int>::max() ||
+            parent->nHeight<numoneta::RANDOMX_ACTIVATION_HEIGHT) return {};
+        const int height=parent->nHeight+1;
+        const auto policy=ConfiguredStakePolicy(params);
+        const auto difficulty=ConfiguredHybridDifficulty(params);
+        const auto development=DevelopmentScript(params);
+        auto& coins=cs.CoinsTip();
+        const auto history=RestitutionParentRecord(*parent,coins,params);
+        const auto principal=coins.GetCoin(point);
+        const CScript script=CScript()<<OP_2<<std::vector<unsigned char>(record->commitment.begin(),record->commitment.end());
+        if (!policy || !difficulty || !development || !history || !principal ||
+            principal->out.scriptPubKey!=script || script==*development ||
+            !MatureProtectedStake(*principal,params,height)) return {};
+        {
+            LOCK(pool->cs);
+            if (pool->GetConflictTx(point)) return {};
+        }
+        const auto bits=NextHybridBits(*difficulty,*history,true,policy->minimum_eligible);
+        const auto time=GetTime() & ~int64_t{policy->timestamp_mask};
+        if (!bits || time<=0 || time>std::numeric_limits<uint32_t>::max() ||
+            !CheckSelectiveKernel(*policy,*parent,coins,point,history->history.modifier,
+                static_cast<uint32_t>(time),*bits)) return {};
+        const auto reward=MaximumProofReward(height,params,history->history,true);
+        if (!reward || reward->split.public_reward<=0) return {};
+        CBlock block;
+        block.nVersion=static_cast<int32_t>(0x20000000U|STAKE_VERSION_BIT);
+        block.hashPrevBlock=parent->GetBlockHash();
+        block.nTime=static_cast<uint32_t>(time);
+        block.nBits=*bits;
+        block.nNonce=0;
+        CMutableTransaction cb;
+        cb.vin.resize(1);
+        cb.vin[0].prevout.SetNull();
+        cb.vin[0].scriptSig=CScript()<<height<<OP_0;
+        cb.vout.emplace_back(0,CScript()<<OP_RETURN);
+        block.vtx.push_back(MakeTransactionRef(cb));
+        // Adapt Uminta's protected producer; NUMT's own reward and marker.
+        // Initial stake templates deliberately contain no ordinary fees.
+        CMutableTransaction stake;
+        stake.vin.emplace_back(point);
+        stake.vout.emplace_back(0,StakeMarker(block,height));
+        stake.vout.push_back(principal->out);
+        stake.vout.emplace_back(reward->split.public_reward,script);
+        if (reward->split.development)
+            stake.vout.emplace_back(reward->split.development,*development);
+        if (!AccountStakeClaim(CTransaction(stake),*principal,*reward,*development,
+                history->history.ordinary_issued,0)) return {};
+        const bool signed_block=owner.WithEncryptionKey([&](const ::wallet::CKeyingMaterial& master) {
+            ::wallet::CKeyingMaterial wrap;
+            if (!Unwrap(*record,master,wrap)) return false;
+            const std::array<tx::Prevout,1> inputs{{{Raw(point.hash.ToUint256()),point.n,
+                static_cast<uint64_t>(principal->out.nValue),
+                {script.data(),script.size()},stake.vin[0].nSequence}}};
+            std::vector<tx::Output> outputs;
+            for (const auto& output:stake.vout)
+                outputs.push_back({static_cast<uint64_t>(output.nValue),
+                    {output.scriptPubKey.data(),output.scriptPubKey.size()}});
+            tx::Digest digest{},bound{};
+            if (tx::transaction_commitment(record->chain,stake.version,inputs,outputs,
+                    stake.nLockTime,digest)!=tx::Result::ok ||
+                tx::spending_commitment(digest,0,1,bound)!=tx::Result::ok) return false;
+            const auto signed_input=wallet::sign_candidate(record->chain,record->commitment,
+                bound,wrap,record->encrypted);
+            if (!signed_input) return false;
+            const auto fields=tx::parse_witness(*signed_input);
+            if (!fields) return false;
+            for (const auto field:{fields->classical_key,fields->pq_key,
+                    fields->classical_signature,fields->pq_signature})
+                stake.vin[0].scriptWitness.stack.emplace_back(field.begin(),field.end());
+            block.vtx.push_back(MakeTransactionRef(stake));
+            manager.GenerateCoinbaseCommitment(block,parent);
+            block.hashMerkleRoot=BlockMerkleRoot(block);
+            const auto signature=wallet::sign_candidate(record->chain,record->commitment,
+                Raw(StakeHeaderDigest(params.hashGenesisBlock,block)),wrap,record->encrypted);
+            if (!signature || signature->size()!=PROTECTED_STAKE_WITNESS_BYTES) return false;
+            block.stake_signature.assign(signature->begin(),signature->end());
+            return true;
+        });
+        if (!signed_block || owner.IsLocked() || manager.m_interrupt ||
+            !TestBlockValidity(cs,block,true,true).IsValid()) return {};
+        block.fChecked=false;
+        block.m_checked_merkle_root=false;
+        block.m_checked_witness_commitment=false;
+        return block;
+    } catch (...) { return {}; }
+}
+
 std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wallet::CWallet& owner) noexcept
 {
     try {
@@ -603,6 +719,8 @@ std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wall
         if(!tip || !pool || owner.GetLastBlockHash()!=tip->GetBlockHash()) return {};
         std::vector<COutPoint> points;
         std::vector<std::pair<COutPoint,CAmount>> spendable;
+        std::vector<COutPoint> eligible;
+        CAmount eligible_amount{0};
         size_t tracked{};
         LOCK(pool->cs);
         for(const auto& [id,wtx]:owner.mapWallet) {
@@ -617,7 +735,15 @@ std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wall
                     if ((!coin->IsCoinBase() || numoneta::CoinbaseMature(true,coin->nHeight,int64_t{tip->nHeight}+1)) &&
                         !owner.IsLockedCoin(point) && !pool->GetConflictTx(point) &&
                         MoneyRange(coin->out.nValue) && coin->out.nValue>0)
+                    {
                         spendable.emplace_back(point,coin->out.nValue);
+                        if (tip->nHeight<std::numeric_limits<int>::max() &&
+                            MatureProtectedStake(*coin,manager.GetConsensus(),tip->nHeight+1)) {
+                            if (coin->stake_eligible>MAX_MONEY-eligible_amount) return {};
+                            eligible_amount+=coin->stake_eligible;
+                            eligible.push_back(point);
+                        }
+                    }
                 } else if(const auto pending=pool->get(id);
                     pending && n<pending->vout.size() && pending->vout[n].scriptPubKey==*script &&
                     !pool->GetConflictTx(point)) points.push_back(point);
@@ -649,8 +775,9 @@ std::optional<TrackedInventory> InspectTracked(ChainstateManager& manager,::wall
         auto batch=owner.GetDatabase().MakeBatch();
         const auto* covered=batch->Read(std::string{"numoneta-protected-coverage-v1"},coverage) &&
             coverage.first==*script ? manager.m_blockman.LookupBlockIndex(coverage.second):nullptr;
+        std::sort(eligible.begin(),eligible.end());
         return TrackedInventory{*balance,tracked,
-            covered && cs.m_chain.Contains(covered),std::move(spendable)};
+            covered && cs.m_chain.Contains(covered),std::move(spendable),std::move(eligible),eligible_amount};
     } catch(...) {return {};}
 }
 }

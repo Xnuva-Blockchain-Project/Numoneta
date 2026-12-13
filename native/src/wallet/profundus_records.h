@@ -4,6 +4,7 @@
 #include <wallet_keys.hpp>
 #include <consensus/amount.h>
 #include <primitives/transaction.h>
+#include <primitives/block.h>
 #include <uint256.h>
 
 class CCoinsViewCache;
@@ -127,7 +128,12 @@ struct TrackedInventory {
     size_t tracked_outputs{};
     bool full_rescan_covered{false};
     std::vector<std::pair<COutPoint,CAmount>> spendable;
+    std::vector<COutPoint> eligible;
+    CAmount eligible_amount{0}; // Subset of available funds, not additional balance.
 };
+// Construct and validate one current-slot candidate; never submit or alter balances.
+[[nodiscard]] std::optional<CBlock> BuildStakeCandidate(
+    ChainstateManager& manager,::wallet::CWallet& owner,const COutPoint& point) noexcept;
 [[nodiscard]] std::optional<TrackedInventory> InspectTracked(
     ChainstateManager& manager,::wallet::CWallet& owner) noexcept;
 }
