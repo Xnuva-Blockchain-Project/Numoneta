@@ -476,7 +476,8 @@ endif()
 
 if(NUMONETA_FULL_CLIENT)
   target_link_libraries(bitcoin_node PRIVATE xnuva::pos)
-  target_sources(bitcoin_node PRIVATE numoneta/stake_compile.cpp)
+  target_sources(bitcoin_node PRIVATE numoneta/stake_compile.cpp numoneta/replay_evidence.cpp)
+  target_compile_definitions(bitcoin_node PRIVATE NUMONETA_FULL_REPLAY_QUALIFICATION=1)
 endif()
 
 if(NUMONETA_ENABLE_QUANTUMSHIELD)

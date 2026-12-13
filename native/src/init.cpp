@@ -57,7 +57,7 @@
 #include <node/mempool_persist.h>
 #include <node/mempool_persist_args.h>
 #include <node/miner.h>
-#if defined(NUMONETA_REPLAY_LINK_ONLY)
+#if defined(NUMONETA_REPLAY_LINK_ONLY) || defined(NUMONETA_FULL_REPLAY_QUALIFICATION)
 #include <numoneta/replay_evidence.h>
 #endif
 #include <node/peerman_args.h>
@@ -509,6 +509,9 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     argsman.AddArg("-dbcache=<n>", strprintf("Maximum database cache size <n> MiB (minimum %d, default: %d). Make sure you have enough RAM. In addition, unused memory allocated to the mempool is shared with this cache (see -maxmempool).", MIN_DB_CACHE >> 20, node::GetDefaultDBCache() >> 20), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-includeconf=<file>", "Specify additional configuration file, relative to the -datadir path (only useable from configuration file, not command line)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-allowignoredconf", strprintf("For backwards compatibility, treat an unused %s file in the datadir as a warning, not an error.", BITCOIN_CONF_FILENAME), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+#ifdef NUMONETA_FULL_REPLAY_QUALIFICATION
+    argsman.AddArg("-numonetahistoricalqualification", "Explicit offline historical archive qualification; no network, RPC or wallet access", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
+#endif
     argsman.AddArg("-loadblock=<file>", "Imports blocks from external file on startup", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-maxmempool=<n>", strprintf("Keep the transaction memory pool below <n> megabytes (default: %u)", DEFAULT_MAX_MEMPOOL_SIZE_MB), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-mempoolexpiry=<n>", strprintf("Do not keep transactions in the mempool longer than <n> hours (default: %u)", DEFAULT_MEMPOOL_EXPIRY_HOURS), ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
@@ -896,6 +899,19 @@ bool AppInitBasicSetup(const ArgsManager& args, std::atomic<int>& exit_status)
         !args.GetArgs("-loadblock").empty()) {
 #endif
         return InitError(Untranslated("Numoneta genesis-only smoke interlock refused startup."));
+    }
+#elif defined(NUMONETA_FULL_REPLAY_QUALIFICATION)
+    const auto& consensus = Params().GetConsensus();
+    if (!args.GetBoolArg("-numonetahistoricalqualification", false) ||
+        !consensus.numoneta_historical || consensus.numoneta_forward ||
+        args.GetBoolArg("-networkactive", true) || args.GetBoolArg("-server", true) ||
+        args.GetBoolArg("-listen", true) || !args.GetBoolArg("-disablewallet", false) ||
+        args.GetBoolArg("-persistmempool", true) ||
+        !args.GetBoolArg("-stopafterblockimport", false) ||
+        args.GetArg("-assumevalid", "") != "0" ||
+        args.GetArgs("-loadblock").size() != 1 ||
+        !args.GetArgs("-ipcbind").empty()) {
+        return InitError(Untranslated("Numoneta historical qualification requires explicit offline archive replay, full script checks, wallet and RPC disabled, and stop after import."));
     }
 #else
     return InitError(Untranslated("Numoneta native integration: node startup disabled pending historical replay qualification."));
@@ -2047,8 +2063,8 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         ScheduleBatchPriority();
         // Import blocks and ActivateBestChain()
         ImportBlocks(chainman, vImportFiles);
-#if defined(NUMONETA_REPLAY_LINK_ONLY)
-        // Only reachable after a future separately reviewed runtime unlock.
+#if defined(NUMONETA_REPLAY_LINK_ONLY) || defined(NUMONETA_FULL_REPLAY_QUALIFICATION)
+        // Compare the native replay against the authenticated historical reference.
         if (!numoneta::ReportHistoricalReplay(chainman, args.GetArgs("-loadblock").empty())) node.exit_status = EXIT_FAILURE;
 #endif
         WITH_LOCK(::cs_main, chainman.UpdateIBDStatus());
