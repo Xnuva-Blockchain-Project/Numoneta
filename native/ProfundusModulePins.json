@@ -137,10 +137,10 @@
     {
       "id": "LOCALISATION",
       "repository": "Xnuva-Blockchain-Project/Localisation",
-      "revision": "e78d15a0db30585363ff8e4363e07c20d72c1c45",
+      "revision": "225bb8b996af855238304325fd40244de0a6ad5b",
       "status": "candidate",
       "qualification": "native-review-required",
-      "native_status": "Numoneta display manifest wired through inherited common identity schema; GUI still disabled"
+      "native_status": "Numoneta GUI consumes portable branding v3; generated catalogue qualification pending"
     },
     {
       "id": "QUANTUMSHIELD",
@@ -205,7 +205,7 @@
     "RANDOMX": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated",
     "MINING": "Native CPU mining option enabled for integration compilation; production activation locked",
     "RESILIENCE": "Existing pinned readiness policy; native qualification pending",
-    "LOCALISATION": "Numoneta display manifest wired through inherited common identity schema; GUI still disabled",
+    "LOCALISATION": "Numoneta GUI consumes portable branding v3; generated catalogue qualification pending",
     "QUANTUMSHIELD_REFERENCE": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus",
     "AMOUNT": "Native range and checked transaction/replay amount arithmetic",
     "FEE_RATIO": "native FeeFrac arithmetic adapter; delta qualification passed 47141772848",
