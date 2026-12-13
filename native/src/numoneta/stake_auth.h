@@ -76,13 +76,12 @@ inline StakeAuthorization CheckProtectedStakeAuthorization(
     std::span<const unsigned char> detached_signature)
 {
     using S=StakeAuthorization;
-    using namespace profundus;
     try {
         const auto genesis=uint256::FromHex("00000000230d6b389555e80e4523a32343531448ddd15fbc29c0fdc11dbb1538");
-        const auto budget=core_adapter::NumonetaShieldBudget(params,height);
+        const auto budget=::profundus::core_adapter::NumonetaShieldBudget(params,height);
         if (!genesis || params.hashGenesisBlock!=*genesis || !budget) return S::LocalError;
         if (block.hashPrevBlock!=parent_view.GetBestBlock() ||
-            block.vtx.size()<2 || detached_signature.size()!=tx::WITNESS_BYTES) return S::Invalid;
+            block.vtx.size()<2 || detached_signature.size()!=::profundus::tx::WITNESS_BYTES) return S::Invalid;
         for (const auto& transaction:block.vtx) if (!transaction) return S::Invalid;
         bool mutated=false;
         if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated ||
@@ -99,28 +98,28 @@ inline StakeAuthorization CheckProtectedStakeAuthorization(
             stake.vout[0].scriptPubKey!=StakeMarker(block,height) ||
             stake.vout[1]!=principal->out || stake.vout[2].scriptPubKey!=script)
             return S::Invalid;
-        const auto match=tx::matches_output({script.data()+2,32},detached_signature);
-        if (match==tx::Result::operational_error) return S::LocalError;
-        if (match!=tx::Result::ok) return S::Invalid;
-        const auto witness=tx::parse_witness(detached_signature);
+        const auto match=::profundus::tx::matches_output({script.data()+2,32},detached_signature);
+        if (match==::profundus::tx::Result::operational_error) return S::LocalError;
+        if (match!=::profundus::tx::Result::ok) return S::Invalid;
+        const auto witness=::profundus::tx::parse_witness(detached_signature);
         if (!witness) return S::Invalid;
         std::unique_ptr<secp256k1_context,decltype(&secp256k1_context_destroy)>
             classical(secp256k1_context_create(SECP256K1_CONTEXT_NONE),secp256k1_context_destroy);
-        pq::Provider provider;
+        ::profundus::pq::Provider provider;
         if (!classical || !provider.ready()) return S::LocalError;
         // Reserve the header authorization charge before checking the input.
         auto remaining=*budget;
-        if (!tx::charge(remaining.used,1,remaining.cost_per_protected_input,remaining.limit))
+        if (!::profundus::tx::charge(remaining.used,1,remaining.cost_per_protected_input,remaining.limit))
             return S::Invalid;
-        const validation::VerificationTask task{StakeBytes(StakeHeaderDigest(*genesis,block)),*witness};
-        const auto verified=validation::verify_task(StakeBytes(*genesis),task,classical.get(),&provider);
-        if (verified!=validation::Result::protected_inputs_valid)
-            return core_adapter::ClassifyCandidate(verified)==core_adapter::CandidateDisposition::reject_candidate?
+        const ::profundus::validation::VerificationTask task{StakeBytes(StakeHeaderDigest(*genesis,block)),*witness};
+        const auto verified=::profundus::validation::verify_task(StakeBytes(*genesis),task,classical.get(),&provider);
+        if (verified!=::profundus::validation::Result::protected_inputs_valid)
+            return ::profundus::core_adapter::ClassifyCandidate(verified)==::profundus::core_adapter::CandidateDisposition::reject_candidate?
                 S::Invalid:S::LocalError;
-        const auto outcome=core_adapter::CheckCandidate(stake,parent_view,*genesis,true,
-            remaining,classical.get(),&provider,nullptr,validation::LabEncoding::regtest_v2);
-        if (outcome.result==validation::Result::protected_inputs_valid) return S::Valid;
-        return core_adapter::ClassifyCandidate(outcome.result)==core_adapter::CandidateDisposition::reject_candidate?
+        const auto outcome=::profundus::core_adapter::CheckCandidate(stake,parent_view,*genesis,true,
+            remaining,classical.get(),&provider,nullptr,::profundus::validation::LabEncoding::regtest_v2);
+        if (outcome.result==::profundus::validation::Result::protected_inputs_valid) return S::Valid;
+        return ::profundus::core_adapter::ClassifyCandidate(outcome.result)==::profundus::core_adapter::CandidateDisposition::reject_candidate?
             S::Invalid:S::LocalError;
     } catch (...) { return S::LocalError; }
 }
