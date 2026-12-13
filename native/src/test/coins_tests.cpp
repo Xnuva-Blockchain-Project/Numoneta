@@ -765,6 +765,48 @@ BOOST_AUTO_TEST_CASE(numoneta_selected_policy)
     BOOST_CHECK(!AllocateRestitutionManifest({{a,-1}},10));
 }
 
+BOOST_AUTO_TEST_CASE(numoneta_proof_issuance_ledger)
+{
+    using namespace numoneta::candidate;
+    using namespace numoneta::profundus;
+    HybridHistory anchor;
+    anchor.block=uint256{numoneta::historical::TIP};
+    anchor.work_anchor=anchor.block;
+    anchor.modifier=uint256{7};
+    anchor.height=numoneta::historical::TIP_HEIGHT;
+    anchor.proven_work=arith_uint256{100};
+    anchor.ordinary_issued=HISTORICAL;
+    anchor.issued_categories=EmissionCeilings{};
+    HybridRecord parent{2,uint256{},anchor};
+    BOOST_REQUIRE(parent.WellFormed());
+    const auto max=MaxForwardProofClaim(1,false,{});
+    BOOST_REQUIRE(max);
+    BOOST_CHECK(*max<*ScheduledForwardGross(1));
+    const CAmount dev=*max/20,pub=*max-dev;
+    CBlockHeader work;
+    work.hashPrevBlock=anchor.block;
+    work.nVersion=1;
+    work.nBits=0x1f07ffff;
+    work.nTime=1000;
+    const auto next=AdvanceVerifiedHistory(anchor,work,work.nBits,std::nullopt,HISTORICAL+*max,std::pair{pub,dev});
+    BOOST_REQUIRE(next);
+    HybridRecord current{2,anchor.block,*next};
+    BOOST_REQUIRE(current.Follows(parent));
+    BOOST_CHECK_EQUAL(next->issued_categories->work,pub);
+    BOOST_CHECK_EQUAL(next->issued_categories->development,dev);
+    BOOST_CHECK(!AdvanceVerifiedHistory(anchor,work,work.nBits,std::nullopt,HISTORICAL+*max+20,
+        std::pair{pub+19,dev+1}));
+    auto wrong=current;
+    ++wrong.history.issued_categories->stake;
+    BOOST_CHECK(!wrong.WellFormed());
+    DataStream bytes{};
+    bytes<<current;
+    HybridRecord restored;
+    bytes>>restored;
+    BOOST_CHECK(restored==current);
+    BOOST_CHECK(restored.Follows(parent));
+}
+
 BOOST_AUTO_TEST_CASE(numoneta_hybrid_recovery_accounting)
 {
     using namespace numoneta::candidate;

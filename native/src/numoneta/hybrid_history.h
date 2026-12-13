@@ -38,7 +38,8 @@ inline std::optional<HybridHistory> HistoricalProofAnchor(const CBlockIndex& par
 inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     const HybridHistory& parent,const CBlockHeader& header,
     uint32_t authenticated_bits,const std::optional<COutPoint>& kernel,
-    CAmount verified_ordinary_issued)
+    CAmount verified_ordinary_issued,
+    std::optional<std::pair<CAmount,CAmount>> category_claim=std::nullopt)
 {
     if (parent.height<historical::TIP_HEIGHT ||
         parent.height==std::numeric_limits<int>::max() ||
@@ -55,6 +56,16 @@ inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     next.block=header.GetHash();
     ++next.height;
     next.ordinary_issued=verified_ordinary_issued;
+    if (parent.issued_categories) {
+        if (!category_claim) return {};
+        const auto [pub,dev]=*category_claim;
+        if (!ForwardClaimWithinCeilings(next.height-historical::TIP_HEIGHT,stake,
+                *parent.issued_categories,pub,dev) ||
+            verified_ordinary_issued-parent.ordinary_issued!=pub+dev) return {};
+        auto& c=*next.issued_categories;
+        if (stake) c.stake+=pub; else c.work+=pub;
+        c.development+=dev;
+    } else if (category_claim) return {};
     auto& lane=stake?next.stake:next.work;
     if (lane.count==std::numeric_limits<uint64_t>::max()) return {};
     ++lane.count;
@@ -71,6 +82,51 @@ inline std::optional<HybridHistory> AdvanceVerifiedHistory(
     }
     next.modifier=NextStakeModifier(kernel?kernel->hash.ToUint256():next.block,parent.modifier);
     return next;
+}
+
+// For a real forward profile, derive actual gross issuance from the
+// designated reward transaction, excluding returned principal and fees.
+inline std::optional<OrdinaryReward> ActualProofReward(int height,
+    const Consensus::Params& params,const HybridRecord& parent,const CBlock& block,
+    CAmount fees,const CScript& recipient)
+{
+    const auto scheduled=ForwardReward(height,params);
+    if (!scheduled || !params.numoneta_six_phase_emission) return scheduled;
+    if (parent.format!=2 || !parent.WellFormed() || parent.history.height!=height-1 ||
+        fees<0 || fees>profundus::CAP || block.vtx.empty()) return {};
+    const bool stake=DeclaresStake(block.nVersion);
+    const size_t reward_index=stake?1:0,dev_index=stake?3:1;
+    if (block.vtx.size()<=reward_index || !block.vtx[reward_index]) return {};
+    const auto& tx=*block.vtx[reward_index];
+    if (stake && (tx.vout.size()<3 || tx.vout.size()>4)) return {};
+    CAmount pub=0,dev=0;
+    for (size_t i=stake?2:0;i<tx.vout.size();++i) {
+        const auto& out=tx.vout[i];
+        if (i==dev_index && out.scriptPubKey==recipient) {
+            if (out.nValue<0 || out.nValue>profundus::CAP) return {};
+            dev=out.nValue;
+        } else {
+            const auto sum=xnuva::amount::CheckedAdd(pub,out.nValue,profundus::CAP);
+            if (!sum) return {};
+            pub=*sum;
+        }
+    }
+    const auto claimed=pub-std::min(pub,fees);
+    const auto count=int64_t{height}-historical::TIP_HEIGHT;
+    if (!ForwardClaimWithinCeilings(count,stake,*parent.history.issued_categories,claimed,dev)) return {};
+    return OrdinaryReward{{claimed,dev},scheduled->cumulative_ordinary};
+}
+
+inline std::optional<OrdinaryReward> MaximumProofReward(int height,
+    const Consensus::Params& params,const HybridHistory& parent,bool stake)
+{
+    const auto scheduled=ForwardReward(height,params);
+    if (!scheduled || !params.numoneta_six_phase_emission) return scheduled;
+    if (!parent.issued_categories || parent.height!=height-1) return {};
+    const auto gross=MaxForwardProofClaim(int64_t{height}-historical::TIP_HEIGHT,stake,
+        *parent.issued_categories);
+    if (!gross) return {};
+    return OrdinaryReward{{*gross-*gross/20,*gross/20},scheduled->cumulative_ordinary};
 }
 
 // Reconstruct output provenance from an already authenticated transition and
@@ -94,6 +150,7 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
     std::optional<COutPoint> kernel;
     std::vector<std::vector<CAmount>> result(block.vtx.size());
     CAmount issued = 0;
+    std::optional<std::pair<CAmount,CAmount>> category_claim;
     if (stake) {
         if (block.vtx.size() < 2 || block.stake_signature.empty() ||
             block.stake_signature.size() > PROTECTED_STAKE_WITNESS_BYTES ||
@@ -104,6 +161,7 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
         if (!claim) return {};
         kernel = block.vtx[1]->vin[0].prevout;
         issued = claim->ordinary_issued;
+        if (previous.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
         result[0].assign(block.vtx[0]->vout.size(), 0);
         result[1] = claim->eligibility;
     } else {
@@ -114,6 +172,7 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
         const auto total = AccumulateMiningIssuance(previous.history.ordinary_issued, *claim, reward);
         if (!total) return {};
         issued = *total;
+        if (previous.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
         result[0] = *eligibility;
     }
     for (size_t i = stake ? 2 : 1; i < block.vtx.size(); ++i) {
@@ -121,7 +180,7 @@ inline std::optional<std::vector<std::vector<CAmount>>> ReconstructHybridEligibi
         if (!eligibility) return {};
         result[i] = *eligibility;
     }
-    const auto reconstructed = AdvanceVerifiedHistory(previous.history, block, block.nBits, kernel, issued);
+    const auto reconstructed = AdvanceVerifiedHistory(previous.history, block, block.nBits, kernel, issued,category_claim);
     if (!reconstructed || *reconstructed != current.history) return {};
     return result;
 }

@@ -51,7 +51,10 @@ constexpr std::optional<EmissionAtoms> ScheduledForwardGross(EmissionAtoms count
     return before+low+EmissionFraction(high-low,within,EMISSION_STEP_BLOCKS);
 }
 
-struct EmissionCeilings { EmissionAtoms work, stake, development; };
+struct EmissionCeilings {
+    EmissionAtoms work{0}, stake{0}, development{0};
+    bool operator==(const EmissionCeilings&) const = default;
+};
 constexpr std::optional<EmissionCeilings> ForwardCategoryCeilings(EmissionAtoms count)
 {
     const auto gross=ScheduledForwardGross(count);
@@ -79,6 +82,23 @@ constexpr bool ForwardClaimWithinCeilings(EmissionAtoms count, bool stake,
         development!=(public_subsidy+development)/20) return false;
     return development<=ceiling->development-prior.development &&
         public_subsidy<=(stake?ceiling->stake-prior.stake:ceiling->work-prior.work);
+}
+// Maximum gross subsidy a particular proof can claim at this height.
+// Binary search the monotone exact 5% split; no carry-over gross allowance.
+constexpr std::optional<EmissionAtoms> MaxForwardProofClaim(EmissionAtoms count,
+    bool stake,const EmissionCeilings& prior)
+{
+    const auto gross=ScheduledForwardGross(count);
+    const auto old=ScheduledForwardGross(count-1);
+    if (!gross || !old || !ForwardClaimWithinCeilings(count,stake,prior,0,0)) return {};
+    EmissionAtoms low=0,high=*gross-*old;
+    while (low<high) {
+        const auto mid=low+(high-low+1)/2;
+        const auto dev=mid/20;
+        if (ForwardClaimWithinCeilings(count,stake,prior,mid-dev,dev)) low=mid;
+        else high=mid-1;
+    }
+    return low;
 }
 static_assert(*ScheduledForwardGross(0)==0);
 static_assert(*ScheduledForwardGross(1)==670555235);

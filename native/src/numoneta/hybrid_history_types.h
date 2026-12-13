@@ -4,6 +4,8 @@
 #include <consensus/amount.h>
 #include <uint256.h>
 #include <cstdint>
+#include <optional>
+#include <numoneta/emission_policy.h>
 
 namespace numoneta::candidate {
 struct ProofLane {
@@ -18,6 +20,7 @@ struct HybridHistory {
     arith_uint256 proven_work{};
     ProofLane work{},stake{};
     CAmount ordinary_issued{0};
+    std::optional<EmissionCeilings> issued_categories; // format 2; forward issuance only
     bool operator==(const HybridHistory&) const = default;
 };
 

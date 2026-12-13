@@ -22,6 +22,7 @@
 #include <policy/policy.h>
 #include <pow.h>
 #include <numoneta/forward_policy.h>
+#include <numoneta/hybrid_history.h>
 #include <primitives/transaction.h>
 #include <util/moneystr.h>
 #include <util/signalinterrupt.h>
@@ -184,10 +185,24 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock()
     if (chainparams.GetConsensus().numoneta_historical &&
         nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
         const auto& params = chainparams.GetConsensus();
-        const auto reward = numoneta::candidate::ForwardReward(nHeight, params);
+        auto reward = numoneta::candidate::ForwardReward(nHeight, params);
+        if (params.numoneta_six_phase_emission) {
+            std::optional<numoneta::candidate::HybridHistory> history;
+            if (nHeight==numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+                history=numoneta::candidate::HistoricalProofAnchor(*pindexPrev,numoneta::profundus::HISTORICAL);
+                if (history) history->issued_categories=numoneta::candidate::EmissionCeilings{};
+            } else {
+                const auto record=m_chainstate.CoinsTip().GetHybridAt(pindexPrev->GetBlockHash());
+                if (record && record->format==2 && record->WellFormed() &&
+                    record->history.proven_work==pindexPrev->nChainWork) history=record->history;
+            }
+            reward=history?numoneta::candidate::MaximumProofReward(nHeight,params,*history,false):std::nullopt;
+        }
         const auto recipient = numoneta::candidate::DevelopmentScript(params);
         if (!reward || !recipient)
             throw std::runtime_error("Numoneta forward monetary parameters not configured");
+        coinbaseTx.vout[0].nValue=nFees+reward->split.public_reward+reward->split.development;
+        coinbase_tx.block_reward_remaining=coinbaseTx.vout[0].nValue;
         if (reward->split.development > 0) {
             coinbaseTx.vout[0].nValue -= reward->split.development;
             coinbase_tx.block_reward_remaining -= reward->split.development;

@@ -103,13 +103,16 @@ inline HybridAdmission ComposeVerifiedHybrid(
         if (BlockMerkleRoot(block,&mutated)!=block.hashMerkleRoot || mutated || !CheckHybridWitness(block) ||
             !CheckHybridShieldBudget(block,undo,params,parent.nHeight+1))
             return invalid();
-        const auto reward=ForwardReward(parent.nHeight+1,params);
         const auto recipient=DevelopmentScript(params);
-        if (!reward || !recipient) return {};
         const bool stake=DeclaresStake(block.nVersion);
+        const auto fees=FeesFromUndo(block,undo,stake?2:1);
+        if (!recipient || !fees) return {};
+        const auto reward=ActualProofReward(parent.nHeight+1,params,parent_record,block,*fees,*recipient);
+        if (!reward) return invalid();
         std::optional<COutPoint> kernel;
         std::vector<CAmount> eligible;
         CAmount issued=0;
+        std::optional<std::pair<CAmount,CAmount>> category_claim;
         if (stake) {
             if (native_work_verified || detached_signature.empty() ||
                 detached_signature.size()>PROTECTED_STAKE_WITNESS_BYTES) return invalid();
@@ -122,6 +125,7 @@ inline HybridAdmission ComposeVerifiedHybrid(
             if (!result.claim || !result.kernel) return {};
             kernel=result.kernel;
             issued=result.claim->ordinary_issued;
+            if (parent_record.format==2) category_claim=std::pair{result.claim->public_subsidy,result.claim->development_subsidy};
             eligible=std::move(result.claim->eligibility);
         } else {
             if (!detached_signature.empty()) return invalid();
@@ -134,12 +138,13 @@ inline HybridAdmission ComposeVerifiedHybrid(
             const auto total=AccumulateMiningIssuance(parent_record.history.ordinary_issued,*claim,*reward);
             if (!total) return invalid();
             issued=*total;
+            if (parent_record.format==2) category_claim=std::pair{claim->public_subsidy,claim->development_subsidy};
             eligible=std::move(*values);
         }
         const auto history=AdvanceVerifiedHistory(parent_record.history,block,
-            expected_bits,kernel,issued);
+            expected_bits,kernel,issued,category_claim);
         if (!history) return invalid();
-        HybridRecord record{1,parent.GetBlockHash(),*history};
+        HybridRecord record{parent_record.format,parent.GetBlockHash(),*history};
         if (!record.Follows(parent_record)) return {};
         return {S::Valid,record,std::move(eligible),stake?size_t{1}:size_t{0}};
     } catch (...) {return {};}

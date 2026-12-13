@@ -2353,8 +2353,11 @@ DisconnectResult Chainstate::DisconnectBlock(const CBlock& block, const CBlockIn
         if (!pindex->pprev) return DISCONNECT_FAILED;
         const auto previous = view.GetHybridAt(pindex->pprev->GetBlockHash());
         const auto current = view.GetHybridAt(pindex->GetBlockHash());
-        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, rollback_params);
         const auto recipient = numoneta::candidate::DevelopmentScript(rollback_params);
+        const auto fees=numoneta::candidate::FeesFromUndo(block,blockUndo,
+            numoneta::candidate::DeclaresStake(block.nVersion)?2:1);
+        const auto reward=previous && recipient && fees ?
+            numoneta::candidate::ActualProofReward(pindex->nHeight,rollback_params,*previous,block,*fees,*recipient) : std::nullopt;
         if (!previous || !current || !reward || !recipient ||
             previous->history.proven_work != pindex->pprev->nChainWork ||
             current->history.proven_work != pindex->nChainWork) return DISCONNECT_FAILED;
@@ -2780,14 +2783,29 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<MillisecondsDouble>(m_chainman.time_connect) / m_chainman.num_blocks_total);
 
     const auto& monetary_params = params.GetConsensus();
+    // Seed the hybrid ledger only when explicitly entering the forward
+    // regime. Historical-only operation never creates a new record.
+    // No stake block is admitted by this path.
+    if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
+        pindex->nHeight == numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        auto anchor=numoneta::candidate::HistoricalProofAnchor(
+            *pindex->pprev,numoneta::profundus::HISTORICAL);
+        if (anchor && monetary_params.numoneta_six_phase_emission)
+            anchor->issued_categories=numoneta::candidate::EmissionCeilings{};
+        if (!anchor || !view.StageHybrid({monetary_params.numoneta_six_phase_emission?2U:1U,uint256{},*anchor}))
+            return state.Error("Numoneta historical hybrid anchor unavailable");
+    }
+
     if (state.IsValid() && monetary_params.numoneta_historical &&
         pindex->nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
         const auto reconstructed_fees = numoneta::candidate::FeesFromUndo(block, blockundo);
         if (!reconstructed_fees || *reconstructed_fees != nFees) {
             state.Error("Numoneta reward fee provenance inconsistent with validated inputs");
         }
-        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, monetary_params);
         const auto recipient = numoneta::candidate::DevelopmentScript(monetary_params);
+        const auto parent_record=view.GetHybridAt(pindex->pprev->GetBlockHash());
+        const auto reward=parent_record && recipient ?
+            numoneta::candidate::ActualProofReward(pindex->nHeight,monetary_params,*parent_record,block,nFees,*recipient) : std::nullopt;
         if (!reward || !recipient) {
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-forward-monetary-disabled");
         } else if (!numoneta::candidate::CheckDevelopmentPayout(*block.vtx[0], *reward, *recipient)) {
@@ -2827,17 +2845,6 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_verify),
              Ticks<MillisecondsDouble>(m_chainman.time_verify) / m_chainman.num_blocks_total);
 
-    // Seed the hybrid ledger only when explicitly entering the forward
-    // regime. Historical-only operation never creates a new record.
-    // No stake block is admitted by this path.
-    if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
-        pindex->nHeight == numoneta::RANDOMX_ACTIVATION_HEIGHT) {
-        const auto anchor=numoneta::candidate::HistoricalProofAnchor(
-            *pindex->pprev,numoneta::profundus::HISTORICAL);
-        if (!anchor || !view.StageHybrid({1,uint256{},*anchor}))
-            return state.Error("Numoneta historical hybrid anchor unavailable");
-    }
-
     // Record only the existing contextual PoW path. The candidate hybrid
     // target and detached stake proof require a separate consensus transition.
     if (monetary_params.numoneta_historical && monetary_params.numoneta_forward &&
@@ -2845,8 +2852,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         if (numoneta::candidate::DeclaresStake(block.nVersion))
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "numt-stake-not-active");
         const auto previous=view.GetHybridAt(pindex->pprev->GetBlockHash());
-        const auto reward=numoneta::candidate::ForwardReward(pindex->nHeight,monetary_params);
         const auto recipient=numoneta::candidate::DevelopmentScript(monetary_params);
+        const auto reward=previous && recipient ?
+            numoneta::candidate::ActualProofReward(pindex->nHeight,monetary_params,*previous,block,nFees,*recipient) : std::nullopt;
         if (!previous || !reward || !recipient)
             return state.Error("Numoneta forward accounting context unavailable");
         const auto claim=numoneta::candidate::AccountMiningClaim(*block.vtx[0],*reward,*recipient,nFees);
@@ -2871,9 +2879,11 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         } catch (const std::exception&) {
             return state.Error("Numoneta forward proof verification unavailable");
         }
+        const auto category_claim=previous->format==2 ?
+            std::optional{std::pair{claim->public_subsidy,claim->development_subsidy}} : std::nullopt;
         const auto history=numoneta::candidate::AdvanceVerifiedHistory(
-            previous->history,block,expected,std::nullopt,*issued);
-        if (!history || !view.StageHybrid({1,pindex->pprev->GetBlockHash(),*history}))
+            previous->history,block,expected,std::nullopt,*issued,category_claim);
+        if (!history || !view.StageHybrid({previous->format,pindex->pprev->GetBlockHash(),*history}))
             return state.Error("Numoneta forward proof record inconsistent");
     }
 
@@ -5251,8 +5261,11 @@ bool Chainstate::RollforwardBlock(const CBlockIndex* pindex, CCoinsViewCache& in
         if (!pindex->pprev) return false;
         const auto previous = inputs.GetHybridAt(pindex->pprev->GetBlockHash());
         const auto current = inputs.GetHybridAt(pindex->GetBlockHash());
-        const auto reward = numoneta::candidate::ForwardReward(pindex->nHeight, params);
         const auto recipient = numoneta::candidate::DevelopmentScript(params);
+        const auto fees=numoneta::candidate::FeesFromUndo(block,undo,
+            numoneta::candidate::DeclaresStake(block.nVersion)?2:1);
+        const auto reward=previous && recipient && fees ?
+            numoneta::candidate::ActualProofReward(pindex->nHeight,params,*previous,block,*fees,*recipient) : std::nullopt;
         if (!previous || !current || !reward || !recipient ||
             previous->history.proven_work != pindex->pprev->nChainWork ||
             current->history.proven_work != pindex->nChainWork) {
