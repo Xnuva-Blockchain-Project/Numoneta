@@ -14,10 +14,20 @@ on:
           - ubuntu-x86_64
           - windows-x86_64
           - macos-arm64
+          - windows-native-only
+      qualification_run:
+        description: Existing Windows qualification run ID (runtime-only mode)
+        type: string
+        default: ''
+      qualification_sha:
+        description: Exact existing binary source SHA (runtime-only mode)
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
   build:
+    if: inputs.platform != 'windows-native-only'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(inputs.platform == 'windows-and-macos' && '{"include":[{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"},{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}' || inputs.platform == 'ubuntu-x86_64' && '{"include":[{"platform":"ubuntu-x86_64","runner":"ubuntu-22.04","host":"x86_64-pc-linux-gnu"}]}' || inputs.platform == 'windows-x86_64' && '{"include":[{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"}]}' || inputs.platform == 'macos-arm64' && '{"include":[{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}' || '{"include":[{"platform":"ubuntu-x86_64","runner":"ubuntu-22.04","host":"x86_64-pc-linux-gnu"},{"platform":"windows-x86_64","runner":"ubuntu-24.04","host":"x86_64-w64-mingw32"},{"platform":"macos-arm64","runner":"macos-15","host":"arm64-apple-darwin"}]}') }}
@@ -365,7 +375,7 @@ jobs:
 
   windows-native-smoke:
     needs: build
-    if: ${{ inputs.platform == 'all' || inputs.platform == 'windows-and-macos' || inputs.platform == 'windows-x86_64' }}
+    if: ${{ always() && !cancelled() && ((needs.build.result == 'success' && (inputs.platform == 'all' || inputs.platform == 'windows-and-macos' || inputs.platform == 'windows-x86_64')) || (inputs.platform == 'windows-native-only' && needs.build.result == 'skipped')) }}
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
@@ -377,17 +387,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ github.sha }}
+          PLATFORM: ${{ inputs.platform }}
+          QUALIFICATION_RUN: ${{ inputs.qualification_run }}
+          QUALIFICATION_SHA: ${{ inputs.qualification_sha }}
         run: |
           $ErrorActionPreference = 'Stop'
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name numoneta-qualification-windows-x86_64 --dir download
+          $run = $env:GITHUB_RUN_ID
+          $source = $env:SOURCE_SHA
+          if ($env:PLATFORM -eq 'windows-native-only') {
+            if ($env:QUALIFICATION_RUN -notmatch '^[0-9]+$' -or $env:QUALIFICATION_SHA -notmatch '^[a-f0-9]{40}$') { throw 'Specify exact qualification run and binary source SHA' }
+            $run = $env:QUALIFICATION_RUN
+            $source = $env:QUALIFICATION_SHA
+            $previous = gh run view $run --repo $env:GITHUB_REPOSITORY --json headSha,jobs
+            if ($LASTEXITCODE -ne 0) { throw 'Original workflow lookup failed' }
+            $previous = $previous | ConvertFrom-Json
+            if ($previous.headSha -ne $source) { throw 'Original workflow SHA mismatch' }
+            $built = @($previous.jobs | Where-Object { $_.name -eq 'build (windows-x86_64, ubuntu-24.04, x86_64-w64-mingw32)' -and $_.conclusion -eq 'success' })
+            if ($built.Count -ne 1) { throw 'No successful Windows qualification build at specified run' }
+            $compare = gh api "repos/$env:GITHUB_REPOSITORY/compare/$source...${env:SOURCE_SHA}"
+            if ($LASTEXITCODE -ne 0) { throw 'Source comparison failed' }
+            $compare = $compare | ConvertFrom-Json
+            if ($compare.status -notin @('ahead','identical') -or $compare.behind_by -ne 0 -or @($compare.files | Where-Object { $_.filename -ne '.github/workflows/numoneta-alpha-build.yml' }).Count -ne 0) { throw 'Runtime-only retest requires unchanged application source' }
+          }
+          gh run download $run --repo $env:GITHUB_REPOSITORY --name numoneta-qualification-windows-x86_64 --dir download
           if ($LASTEXITCODE -ne 0) { throw 'Binary download failed' }
-          gh run download $env:GITHUB_RUN_ID --repo $env:GITHUB_REPOSITORY --name numoneta-evidence-windows-x86_64 --dir build-evidence
+          gh run download $run --repo $env:GITHUB_REPOSITORY --name numoneta-evidence-windows-x86_64 --dir build-evidence
           if ($LASTEXITCODE -ne 0) { throw 'Evidence download failed' }
-          if ((Get-Content build-evidence/source-sha.txt -Raw).Trim() -ne $env:SOURCE_SHA) { throw 'Source SHA mismatch' }
+          if ((Get-Content build-evidence/source-sha.txt -Raw).Trim() -ne $source) { throw 'Source SHA mismatch' }
           tar -xzf download/numoneta-qualification-windows-x86_64.tar.gz
           if ($LASTEXITCODE -ne 0) { throw 'Archive extraction failed' }
           New-Item -ItemType Directory -Path native-evidence | Out-Null
-          $env:SOURCE_SHA | Set-Content native-evidence/source-sha.txt
+          $source | Set-Content native-evidence/source-sha.txt
+          $env:SOURCE_SHA | Set-Content native-evidence/workflow-sha.txt
+          $run | Set-Content native-evidence/qualification-run.txt
           $env:PROCESSOR_ARCHITECTURE | Set-Content native-evidence/architecture.txt
           if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Unexpected runtime architecture' }
           $expected = @{}
@@ -402,10 +434,36 @@ jobs:
             $actual = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -ne $expected["$name.exe"]) { throw "Hash mismatch: $name" }
             "$actual  $name.exe" | Add-Content native-evidence/SHA256SUMS
-            $proc = Start-Process -FilePath $exe -ArgumentList '--version' -PassThru -RedirectStandardOutput "native-evidence/$name.stdout.txt" -RedirectStandardError "native-evidence/$name.stderr.txt"
-            if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue; throw "Startup timed out: $name" }
-            "$name exit=$($proc.ExitCode)" | Add-Content native-evidence/runtime.txt
-            if ($proc.ExitCode -ne 0) { throw "Native startup failed: $name ($($proc.ExitCode))" }
+            $arguments = @('--version')
+            if ($name -eq 'numoneta-qt') { $arguments += '-lang=en_US' }
+            $proc = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput "native-evidence/$name.stdout.txt" -RedirectStandardError "native-evidence/$name.stderr.txt"
+            try {
+              if ($name -eq 'numoneta-qt') {
+                # Windows Qt --version intentionally opens the modal About dialog.
+                # Require the expected window owned by this exact process, close
+                # it normally, then require a successful process exit.
+                $deadline = [DateTime]::UtcNow.AddSeconds(30)
+                $seen = $false
+                do {
+                  $proc.Refresh()
+                  if ($proc.HasExited) { throw 'GUI exited before expected About dialog was observed' }
+                  $title = $proc.MainWindowTitle
+                  if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $title -eq 'About Numoneta Core') {
+                    "pid=$($proc.Id) title=$title handle=$($proc.MainWindowHandle)" | Set-Content native-evidence/gui-dialog.txt
+                    if (-not $proc.CloseMainWindow()) { throw 'Expected About dialog could not be closed normally' }
+                    $seen = $true
+                    break
+                  }
+                  Start-Sleep -Milliseconds 200
+                } while ([DateTime]::UtcNow -lt $deadline)
+                if (-not $seen) { throw "Expected About Numoneta Core dialog not observed; last title: $title" }
+              }
+              if (-not $proc.WaitForExit(30000)) { throw "Startup timed out: $name" }
+              "$name exit=$($proc.ExitCode)" | Add-Content native-evidence/runtime.txt
+              if ($proc.ExitCode -ne 0) { throw "Native startup failed: $name ($($proc.ExitCode))" }
+            } finally {
+              if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            }
           }
       - name: Upload native Windows evidence
         if: always()
