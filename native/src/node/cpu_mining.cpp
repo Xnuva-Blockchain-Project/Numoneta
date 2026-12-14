@@ -138,7 +138,14 @@ public:
             return xnuva::security::NumonetaRevivalBootstrapReadyLocked(context,chain);
         };
         ApplyArgsManOptions(*context.args,options);
-        auto t=BlockAssembler{chain.ActiveChainstate(),context.mempool.get(),options}.CreateNewBlock();
+        std::unique_ptr<CBlockTemplate> t;
+        try {
+            t=BlockAssembler{chain.ActiveChainstate(),context.mempool.get(),options}.CreateNewBlock();
+        } catch (const xnuva::security::MiningReadinessUnavailable&) {
+            // Follow Uminta: empty work pauses the shared engine and retries.
+            // Never catch general runtime errors here; genuine failures fault.
+            return {};
+        }
         if (!t || stop.stop_requested() || chain.m_interrupt) return {};
         auto next=std::make_shared<Candidate>();
         next->block=t->block;

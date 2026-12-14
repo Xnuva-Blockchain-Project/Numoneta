@@ -20,6 +20,13 @@
 
 namespace xnuva::security {
 
+// A temporary production-readiness loss, not a consensus or identity failure.
+// The CPU producer may retry only this explicitly classified condition.
+class MiningReadinessUnavailable : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
 /**
  * Verify the immutable Xnuva mainnet chain identity while cs_main is held.
  *
@@ -51,7 +58,7 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
             throw std::runtime_error("NUMONETA MINING SAFETY: historical identity or chainwork mismatch");
         const auto& params=chainman.GetConsensus();
         const auto& coins=chainman.ActiveChainstate().CoinsTip();
-        if (!tip->IsValid(BLOCK_VALID_SCRIPTS) || tip!=chainman.m_best_header ||
+        if (!tip->IsValid(BLOCK_VALID_SCRIPTS) ||
             coins.GetBestBlock()!=tip->GetBlockHash() ||
             tip->nHeight==std::numeric_limits<int>::max() ||
             !params.NumonetaShieldActive(tip->nHeight+1) ||
@@ -59,6 +66,11 @@ inline void EnforceMainnetChainIdentityLocked(ChainstateManager& chainman)
             throw std::runtime_error("NUMONETA MINING SAFETY: incomplete authenticated forward profile");
         if (tip!=boundary && !numoneta::candidate::CompareStoredHybrid(coins,*tip,*tip))
             throw std::runtime_error("NUMONETA MINING SAFETY: authenticated hybrid history unavailable");
+        // A header arriving between readiness sampling and template assembly
+        // is temporary; refuse production until the native tip catches up.
+        // Check all immutable identity and authenticated history invariants first.
+        if (tip!=chainman.m_best_header)
+            throw MiningReadinessUnavailable("NUMONETA MINING SAFETY: active tip is not the best header");
         return;
     }
     const uint256 expected_block1{MAINNET_BLOCK1};
