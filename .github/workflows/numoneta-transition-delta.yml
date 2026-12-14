@@ -1,0 +1,31 @@
+name: Numoneta native transition delta
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-transition-delta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Build changed native consumers and existing contract
+        run: |
+          cmake -S native -B /tmp/numt-transition -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          ninja -C /tmp/numt-transition -j2 \
+            numoneta_historical_contract \
+            src/CMakeFiles/bitcoin_node.dir/validation.cpp.o \
+            src/CMakeFiles/xnuva_randomx.dir/xnuva/pow_validation.cpp.o
+      - name: Execute existing historical contract plus transition boundary
+        run: |
+          sudo unshare --net -- runuser -u "$(id -un)" -- /tmp/numt-transition/bin/numoneta_historical_contract
+          echo 'PASS: native transition selection; revival remains disabled'

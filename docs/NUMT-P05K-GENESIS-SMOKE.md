@@ -1,0 +1,9 @@
+# NUMT-P05K — Controlled genesis-only runtime smoke
+
+P05J passed workflow 47135695167 at 7aee1cb5a5c8e6769a59794eca255fe2fa58287b. The dedicated wallet-free replay candidate linked and rejected startup before data access.
+
+P05K introduces an additional explicit Linux-only NUMONETA_REPLAY_SMOKE build option, off by default and dependent on compile-only and replay-link modes. Ordinary daemon, GUI, CLI, wallet and mining targets remain disabled. The smoke candidate accepts only --smoke-genesis, requires a non-root process with no network interface other than a down loopback, creates a new private /tmp directory, constructs a fixed argument list and uses an empty private config. It denies arbitrary external block archives and live data directories. The secondary startup interlock checks historical mainnet, no P2P, no RPC, no listening, no external import, and stop-after-import. No binary is installed or published.
+
+The test exercises actual native chainstate startup, genesis activation, flush, legacy UTXO cursor digest, and automatic shutdown. Expected genesis height 0, chainwork 0x100010001, zero spendable outputs and zero balance; hash_serialized_2 is double SHA256 of the original genesis hash in internal byte order, displayed in conventional hash order: db6fbc8f4eedbca48a99cab34b5a835c285ff4e38a547e8397171d86b0682596.
+
+CI checks denial of arbitrary arguments and execution outside a disconnected namespace, then runs the smoke inside a fresh network namespace as the runner user. The entire recovered archive is NOT accepted by this mode. No real wallet, original block archive or service is accessed. Full historical block acceptance, complete legacy checksum parity and production activation are still outstanding. The smoke test does not establish that an external block import works; that is the next independent gate.

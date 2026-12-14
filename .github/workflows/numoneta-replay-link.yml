@@ -1,0 +1,46 @@
+name: Numoneta historical replay link
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - 'native/src/numoneta/replay_evidence.*'
+      - '.github/workflows/numoneta-replay-link.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  locked-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Configure and link explicit replay candidate
+        run: |
+          cmake -S native -B /tmp/numt-replay-link -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_REPLAY_LINK_ONLY=ON \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_WALLET=OFF \
+            -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          for flag in ENABLE_WALLET BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-replay-link/CMakeCache.txt
+          done
+          cmake --build /tmp/numt-replay-link --target numoneta_replay_candidate -j2
+      - name: Verify startup denial before data access
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=/tmp/numt-replay-link/bin/numoneta_replay_candidate
+          test -x "$binary"
+          scratch="$(mktemp -d)"
+          for mode in plain datadir; do
+            args=()
+            if [ "$mode" = datadir ]; then args=("-datadir=$scratch"); fi
+            if sudo unshare --net -- runuser -u "$(id -un)" -- "$binary" "${args[@]}" > /tmp/numt-lock-test.log 2>&1; then
+              echo "FAIL: unexpected successful startup"; exit 1
+            fi
+            grep -F 'NUMT_REPLAY_LOCKED: runtime not authorised' /tmp/numt-lock-test.log
+            test -z "$(find "$scratch" -mindepth 1 -print -quit)"
+          done
+          echo "PASS: candidate linked and runtime denied without touching scratch directory"

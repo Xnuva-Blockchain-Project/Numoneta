@@ -1,0 +1,17 @@
+name: Numoneta network reference
+on:
+  push:
+    branches: [development/numoneta-profundus]
+    paths:
+      - 'profundus/network_reference/**'
+      - '.github/workflows/numoneta-network-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B -m unittest discover -s profundus/network_reference -v

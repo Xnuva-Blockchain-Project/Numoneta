@@ -1,0 +1,557 @@
+# Copyright (c) 2023-present The Bitcoin Core developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or https://opensource.org/license/mit/.
+
+include(AddWindowsResources)
+
+configure_file(${PROJECT_SOURCE_DIR}/cmake/bitcoin-build-config.h.in bitcoin-build-config.h USE_SOURCE_PERMISSIONS @ONLY)
+include_directories(${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR})
+
+#=============================
+# Subprojects
+#=============================
+# Subprojects include subdirectories that do or could have tests
+# and/or benchmark binaries, such as all subtrees and univalue.
+# These need to be included before CMAKE_*_OUTPUT_DIRECTORY variables
+# are set, so output locations of subproject tests and libraries are
+# not overridden.
+include(../cmake/crc32c.cmake)
+include(../cmake/leveldb.cmake)
+include(../cmake/minisketch.cmake)
+add_subdirectory(univalue)
+
+# Xnuva: exact pinned RandomX v2.0.1 git-archive export.
+add_subdirectory(randomx EXCLUDE_FROM_ALL)
+if(NUMONETA_COMPILE_ONLY OR NUMONETA_NATIVE_CPU_MINING OR DUPREZO_TEST_SHARED_RANDOMX)
+  # The central engine must reuse the existing verified vendor target.
+  function(duprezo_add_shared_randomx)
+    set(BUILD_TESTING OFF)
+    set(RANDOMX_FOUNDATION_SOURCE_DIR "${PROJECT_SOURCE_DIR}/src/randomx")
+    add_subdirectory("${duprezo_randomx_source}"
+      "${CMAKE_CURRENT_BINARY_DIR}/shared-randomx" EXCLUDE_FROM_ALL)
+  endfunction()
+  duprezo_add_shared_randomx()
+endif()
+
+if (ENABLE_IPC AND NOT WITH_EXTERNAL_LIBMULTIPROCESS)
+  include(../cmake/libmultiprocess.cmake)
+  add_libmultiprocess(ipc/libmultiprocess)
+endif()
+include(../cmake/secp256k1.cmake)
+add_secp256k1(secp256k1)
+
+# Set top-level target output locations.
+if(NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
+  set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/bin)
+endif()
+if(NOT CMAKE_LIBRARY_OUTPUT_DIRECTORY)
+  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
+endif()
+if(NOT CMAKE_ARCHIVE_OUTPUT_DIRECTORY)
+  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR}/lib)
+endif()
+
+add_custom_target(generate_build_info
+  BYPRODUCTS ${PROJECT_BINARY_DIR}/src/bitcoin-build-info.h
+  COMMAND ${CMAKE_COMMAND} -DBUILD_INFO_HEADER_PATH=${PROJECT_BINARY_DIR}/src/bitcoin-build-info.h -DSOURCE_DIR=${PROJECT_SOURCE_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/script/GenerateBuildInfo.cmake
+  COMMENT "Generating bitcoin-build-info.h"
+  VERBATIM
+)
+add_library(bitcoin_clientversion STATIC
+  clientversion.cpp
+)
+target_link_libraries(bitcoin_clientversion
+  PRIVATE
+    core_interface
+)
+add_dependencies(bitcoin_clientversion generate_build_info)
+
+add_subdirectory(crypto)
+add_subdirectory(util)
+
+# Portable RandomX v2 correctness/reference layer.
+# Consensus validation does not use this target yet.
+add_library(xnuva_randomx STATIC EXCLUDE_FROM_ALL
+  xnuva/randomx.cpp
+  xnuva/randomx_context.cpp
+  xnuva/randomx_seed_tracker.cpp
+  xnuva/pow_validation.cpp
+)
+target_include_directories(xnuva_randomx
+  PRIVATE
+    ${RANDOMX_INCLUDE}
+)
+target_link_libraries(xnuva_randomx
+  PRIVATE
+    core_interface
+    randomx
+    xnuva::randomx_foundation
+)
+if(ENABLE_IPC)
+  add_subdirectory(ipc)
+endif()
+
+add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
+  arith_uint256.cpp
+  consensus/merkle.cpp
+  consensus/tx_check.cpp
+  hash.cpp
+  primitives/block.cpp
+  primitives/transaction.cpp
+  pubkey.cpp
+  script/interpreter.cpp
+  script/script.cpp
+  script/script_error.cpp
+  uint256.cpp
+)
+target_link_libraries(bitcoin_consensus
+  PRIVATE
+    core_interface
+    bitcoin_crypto
+    secp256k1
+)
+
+if(WITH_ZMQ)
+  add_subdirectory(zmq)
+endif()
+
+# Home for common functionality shared by different executables and libraries.
+# Similar to `bitcoin_util` library, but higher-level.
+add_library(bitcoin_common STATIC EXCLUDE_FROM_ALL
+  addresstype.cpp
+  base58.cpp
+  bech32.cpp
+  chain.cpp
+  chainparams.cpp
+  chainparamsbase.cpp
+  coins.cpp
+  common/args.cpp
+  common/bloom.cpp
+  common/config.cpp
+  common/init.cpp
+  common/interfaces.cpp
+  common/messages.cpp
+  common/netif.cpp
+  common/pcp.cpp
+  common/run_command.cpp
+  common/settings.cpp
+  common/signmessage.cpp
+  common/system.cpp
+  common/url.cpp
+  compressor.cpp
+  core_io.cpp
+  deploymentinfo.cpp
+  external_signer.cpp
+  init/common.cpp
+  kernel/chainparams.cpp
+  key.cpp
+  key_io.cpp
+  merkleblock.cpp
+  musig.cpp
+  net_permissions.cpp
+  net_types.cpp
+  netaddress.cpp
+  netbase.cpp
+  outputtype.cpp
+  policy/feerate.cpp
+  policy/policy.cpp
+  pow.cpp
+  protocol.cpp
+  psbt.cpp
+  rpc/rawtransaction_util.cpp
+  rpc/request.cpp
+  rpc/util.cpp
+  scheduler.cpp
+  script/descriptor.cpp
+  script/miniscript.cpp
+  script/parsing.cpp
+  script/sign.cpp
+  script/signingprovider.cpp
+  script/solver.cpp
+)
+target_link_libraries(bitcoin_common
+  PRIVATE
+    core_interface
+    bitcoin_consensus
+    bitcoin_util
+    univalue
+    secp256k1
+    Boost::headers
+    $<TARGET_NAME_IF_EXISTS:USDT::headers>
+    $<$<PLATFORM_ID:Windows>:ws2_32>
+)
+
+include(InstallBinaryComponent)
+
+if(ENABLE_WALLET)
+  add_subdirectory(wallet)
+
+  if(BUILD_WALLET_TOOL)
+    add_executable(bitcoin-wallet
+      bitcoin-wallet.cpp
+      init/bitcoin-wallet.cpp
+      wallet/wallettool.cpp
+    )
+    add_windows_resources(bitcoin-wallet bitcoin-wallet-res.rc)
+    add_windows_application_manifest(bitcoin-wallet)
+    target_link_libraries(bitcoin-wallet
+      core_interface
+      bitcoin_wallet
+      bitcoin_common
+      bitcoin_util
+      Boost::headers
+    )
+    install_binary_component(bitcoin-wallet HAS_MANPAGE)
+  endif()
+endif()
+
+
+# P2P and RPC server functionality used by `bitcoind` and `bitcoin-qt` executables.
+add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
+  addrdb.cpp
+  addrman.cpp
+  banman.cpp
+  bip324.cpp
+  blockencodings.cpp
+  blockfilter.cpp
+  consensus/tx_verify.cpp
+  dbwrapper.cpp
+  deploymentstatus.cpp
+  flatfile.cpp
+  headerssync.cpp
+  httprpc.cpp
+  httpserver.cpp
+  i2p.cpp
+  index/base.cpp
+  index/blockfilterindex.cpp
+  index/coinstatsindex.cpp
+  index/txindex.cpp
+  index/txospenderindex.cpp
+  init.cpp
+  kernel/chain.cpp
+  kernel/checks.cpp
+  kernel/coinstats.cpp
+  kernel/context.cpp
+  kernel/cs_main.cpp
+  kernel/disconnected_transactions.cpp
+  kernel/mempool_removal_reason.cpp
+  mapport.cpp
+  net.cpp
+  net_processing.cpp
+  netgroup.cpp
+  node/abort.cpp
+  node/blockmanager_args.cpp
+  node/blockstorage.cpp
+  node/caches.cpp
+  node/chainstate.cpp
+  node/chainstatemanager_args.cpp
+  node/coin.cpp
+  node/coins_view_args.cpp
+  node/connection_types.cpp
+  node/context.cpp
+  node/database_args.cpp
+  node/eviction.cpp
+  node/interface_ui.cpp
+  node/interfaces.cpp
+  node/kernel_notifications.cpp
+  node/mempool_args.cpp
+  node/mempool_persist.cpp
+  node/mempool_persist_args.cpp
+  node/miner.cpp
+  node/mini_miner.cpp
+  node/minisketchwrapper.cpp
+  node/peerman_args.cpp
+  node/psbt.cpp
+  node/timeoffsets.cpp
+  node/transaction.cpp
+  node/txdownloadman_impl.cpp
+  node/txorphanage.cpp
+  node/txreconciliation.cpp
+  node/utxo_snapshot.cpp
+  node/warnings.cpp
+  noui.cpp
+  policy/ephemeral_policy.cpp
+  policy/fees/block_policy_estimator.cpp
+  policy/fees/block_policy_estimator_args.cpp
+  policy/packages.cpp
+  policy/rbf.cpp
+  policy/settings.cpp
+  policy/truc_policy.cpp
+  private_broadcast.cpp
+  rest.cpp
+  rpc/blockchain.cpp
+  rpc/external_signer.cpp
+  rpc/fees.cpp
+  rpc/mempool.cpp
+  rpc/mining.cpp
+  rpc/net.cpp
+  rpc/node.cpp
+  rpc/output_script.cpp
+  rpc/rawtransaction.cpp
+  rpc/server.cpp
+  rpc/server_util.cpp
+  rpc/signmessage.cpp
+  rpc/txoutproof.cpp
+  script/sigcache.cpp
+  signet.cpp
+  torcontrol.cpp
+  txdb.cpp
+  txgraph.cpp
+  txmempool.cpp
+  txrequest.cpp
+  validation.cpp
+  validationinterface.cpp
+  versionbits.cpp
+  $<$<TARGET_EXISTS:bitcoin_wallet>:wallet/init.cpp>
+  $<$<NOT:$<TARGET_EXISTS:bitcoin_wallet>>:dummywallet.cpp>
+)
+target_link_libraries(bitcoin_node
+  PRIVATE
+    xnuva_randomx
+    core_interface
+    bitcoin_common
+    bitcoin_util
+    $<TARGET_NAME_IF_EXISTS:bitcoin_zmq>
+    leveldb
+    minisketch
+    univalue
+    Boost::headers
+    $<TARGET_NAME_IF_EXISTS:libevent::core>
+    $<TARGET_NAME_IF_EXISTS:libevent::extra>
+    $<TARGET_NAME_IF_EXISTS:libevent::pthreads>
+    $<TARGET_NAME_IF_EXISTS:USDT::headers>
+)
+if(WITH_EMBEDDED_ASMAP)
+  target_compile_definitions(bitcoin_node PRIVATE ENABLE_EMBEDDED_ASMAP=1)
+  include(TargetDataSources)
+  target_raw_data_sources(bitcoin_node NAMESPACE node::data
+    node/data/ip_asn.dat
+  )
+endif()
+
+# Bitcoin wrapper executable that can call other executables.
+if(BUILD_BITCOIN_BIN)
+  add_executable(bitcoin bitcoin.cpp)
+  add_windows_resources(bitcoin bitcoin-res.rc)
+  add_windows_application_manifest(bitcoin)
+  target_link_libraries(bitcoin core_interface bitcoin_common bitcoin_util)
+  install_binary_component(bitcoin HAS_MANPAGE)
+endif()
+
+# Bitcoin Core bitcoind.
+if(BUILD_DAEMON)
+  add_executable(bitcoind
+    bitcoind.cpp
+    init/bitcoind.cpp
+  )
+  add_windows_resources(bitcoind bitcoind-res.rc)
+  add_windows_application_manifest(bitcoind)
+  target_link_libraries(bitcoind
+    core_interface
+    bitcoin_node
+    $<TARGET_NAME_IF_EXISTS:bitcoin_wallet>
+  )
+  install_binary_component(bitcoind HAS_MANPAGE)
+endif()
+if(ENABLE_IPC AND BUILD_DAEMON)
+  add_executable(bitcoin-node
+    bitcoind.cpp
+    init/bitcoin-node.cpp
+  )
+  target_link_libraries(bitcoin-node
+    core_interface
+    bitcoin_node
+    bitcoin_ipc
+    $<TARGET_NAME_IF_EXISTS:bitcoin_wallet>
+  )
+  install_binary_component(bitcoin-node INTERNAL)
+endif()
+
+
+add_library(bitcoin_cli STATIC EXCLUDE_FROM_ALL
+  compat/stdin.cpp
+  rpc/client.cpp
+)
+target_link_libraries(bitcoin_cli
+  PUBLIC
+    core_interface
+    univalue
+)
+
+
+# Bitcoin Core RPC client
+if(BUILD_CLI)
+  add_executable(bitcoin-cli bitcoin-cli.cpp)
+  add_windows_resources(bitcoin-cli bitcoin-cli-res.rc)
+  add_windows_application_manifest(bitcoin-cli)
+  target_link_libraries(bitcoin-cli
+    core_interface
+    bitcoin_cli
+    bitcoin_common
+    bitcoin_util
+    libevent::core
+    libevent::extra
+  )
+  install_binary_component(bitcoin-cli HAS_MANPAGE)
+endif()
+
+
+if(BUILD_TX)
+  add_executable(bitcoin-tx bitcoin-tx.cpp)
+  add_windows_resources(bitcoin-tx bitcoin-tx-res.rc)
+  add_windows_application_manifest(bitcoin-tx)
+  target_link_libraries(bitcoin-tx
+    core_interface
+    bitcoin_common
+    bitcoin_util
+    univalue
+  )
+  install_binary_component(bitcoin-tx HAS_MANPAGE)
+endif()
+
+
+if(BUILD_UTIL)
+  add_executable(bitcoin-util bitcoin-util.cpp)
+  add_windows_resources(bitcoin-util bitcoin-util-res.rc)
+  add_windows_application_manifest(bitcoin-util)
+  target_link_libraries(bitcoin-util
+    core_interface
+    bitcoin_common
+    bitcoin_util
+  )
+  install_binary_component(bitcoin-util HAS_MANPAGE)
+endif()
+
+
+if(BUILD_GUI)
+  add_subdirectory(qt)
+endif()
+
+
+if(BUILD_KERNEL_LIB)
+  add_subdirectory(kernel)
+  if (BUILD_KERNEL_TEST)
+    add_subdirectory(test/kernel)
+  endif()
+  if(BUILD_UTIL_CHAINSTATE)
+    add_executable(bitcoin-chainstate
+      bitcoin-chainstate.cpp
+    )
+    add_windows_application_manifest(bitcoin-chainstate)
+    target_link_libraries(bitcoin-chainstate
+      PRIVATE
+        core_interface
+        bitcoinkernel
+    )
+    install_binary_component(bitcoin-chainstate INTERNAL)
+  endif()
+endif()
+
+
+
+# Keep legacy filenames by default until packaging and runtime migration qualify.
+foreach(target IN ITEMS bitcoin bitcoind bitcoin-cli bitcoin-wallet bitcoin-tx bitcoin-util bitcoin-node bitcoin-chainstate bitcoin-qt bitcoin-gui)
+  if(TARGET ${target})
+    if(NUMONETA_BINARY_NAMES)
+      xnuva_binary_name("${target}" filename)
+    else()
+      string(REGEX REPLACE "^bitcoin" "xnuva" filename "${target}")
+    endif()
+    set_target_properties(${target} PROPERTIES OUTPUT_NAME "${filename}")
+  endif()
+endforeach()
+if(NUMONETA_BINARY_NAMES AND TARGET bitcoin)
+  target_compile_definitions(bitcoin PRIVATE NUMONETA_BINARY_NAMES)
+endif()
+
+add_subdirectory(test/util)
+if(BUILD_BENCH)
+  add_subdirectory(bench)
+endif()
+
+if(NUMONETA_NATIVE_CPU_MINING)
+  target_sources(bitcoin_node PRIVATE node/cpu_mining.cpp)
+  target_link_libraries(bitcoin_node PRIVATE xnuva::mining xnuva::randomx_foundation)
+endif()
+
+if(NUMONETA_FULL_CLIENT)
+  target_link_libraries(bitcoin_node PRIVATE xnuva::pos)
+  target_sources(bitcoin_node PRIVATE numoneta/stake_compile.cpp numoneta/replay_evidence.cpp)
+  target_compile_definitions(bitcoin_node PRIVATE NUMONETA_FULL_REPLAY_QUALIFICATION=1)
+endif()
+
+if(NUMONETA_ENABLE_QUANTUMSHIELD)
+  if(NOT BUILD_TESTS OR NOT ENABLE_WALLET OR NUMONETA_QUANTUM_LAB)
+    message(FATAL_ERROR "Full Quantum Shield integration requires wallet and tests, not laboratory mode")
+  endif()
+  include("${PROJECT_SOURCE_DIR}/cmake/DuprezoQuantumShield.cmake")
+  target_sources(bitcoin_node PRIVATE node/profundus_adapter.cpp)
+  target_compile_definitions(bitcoin_node PRIVATE NUMONETA_NATIVE_SHIELD=1)
+  target_link_libraries(bitcoin_node PRIVATE profundus_validation OpenSSL::Crypto)
+  target_sources(bitcoin_wallet PRIVATE wallet/profundus_records.cpp)
+  # Compile native discovery/rescan safeguards with the shared provider.
+  # The mandatory record flag and public custody operations remain held.
+  target_compile_definitions(bitcoin_wallet PRIVATE NUMONETA_NATIVE_PROTECTED_CUSTODY=1)
+  target_link_libraries(bitcoin_wallet PRIVATE profundus_wallet_keys OpenSSL::Crypto)
+  if(NUMONETA_FULL_CLIENT)
+    target_compile_definitions(bitcoin_wallet PRIVATE NUMONETA_NATIVE_SHIELD=1)
+    target_link_libraries(bitcoin_wallet PRIVATE xnuva::pos profundus_validation)
+  endif()
+  # Native custody uses chainstate/mempool symbols, while node wallet/init
+  # uses wallet symbols. Declare the actual static archive dependency cycle
+  # so CMake repeats the strongly connected libraries on GNU/MinGW linkers.
+  # This also resolves the offline wallet tool without enabling a node at runtime.
+  target_link_libraries(bitcoin_wallet PRIVATE bitcoin_node)
+  target_link_libraries(bitcoin_node PRIVATE bitcoin_wallet)
+endif()
+
+if(BUILD_TESTS)
+  add_subdirectory(test)
+endif()
+
+if(BUILD_FUZZ_BINARY)
+  add_subdirectory(test/fuzz)
+endif()
+
+# Quantum Shield laboratory only. Reuse the pinned donor provider, protected
+# transaction, validation and key-envelope libraries. No live call sites.
+if(NUMONETA_QUANTUM_LAB)
+  if(ENABLE_WALLET OR NUMONETA_ENABLE_QUANTUMSHIELD)
+    message(FATAL_ERROR "Numoneta quantum lab requires wallet disabled and no donor test switch")
+  endif()
+  include("${PROJECT_SOURCE_DIR}/cmake/DuprezoQuantumShield.cmake")
+  add_executable(numoneta_quantum_contract EXCLUDE_FROM_ALL
+    test/numoneta_quantum_contract.cpp node/profundus_adapter.cpp)
+  target_link_libraries(numoneta_quantum_contract PRIVATE
+    core_interface bitcoin_common bitcoin_consensus bitcoin_util
+    profundus_wallet_keys OpenSSL::Crypto secp256k1 Boost::headers)
+endif()
+
+# NUMT-P05I: deliberately isolated native test; no daemon or wallet runtime.
+# EXCLUDE_FROM_ALL means it must be explicitly requested by the CI job.
+if(NUMONETA_COMPILE_ONLY)
+  add_executable(numoneta_historical_contract EXCLUDE_FROM_ALL
+    test/numoneta_historical_contract.cpp
+    versionbits.cpp
+  )
+  target_link_libraries(numoneta_historical_contract PRIVATE
+    core_interface xnuva_randomx bitcoin_common bitcoin_consensus bitcoin_util bitcoin_clientversion Boost::headers
+  )
+endif()
+
+# NUMT-P05J: link qualification only; no installation, normal node targets off.
+if(NUMONETA_COMPILE_ONLY AND NUMONETA_REPLAY_LINK_ONLY)
+  target_sources(bitcoin_node PRIVATE numoneta/replay_evidence.cpp)
+  target_compile_definitions(bitcoin_node PRIVATE NUMONETA_REPLAY_LINK_ONLY=1)
+  add_executable(numoneta_replay_candidate EXCLUDE_FROM_ALL bitcoind.cpp init/bitcoind.cpp)
+  target_compile_definitions(numoneta_replay_candidate PRIVATE NUMONETA_REPLAY_LINK_ONLY=1)
+  target_link_libraries(numoneta_replay_candidate PRIVATE core_interface bitcoin_node)
+  if(NUMONETA_REPLAY_SMOKE)
+    target_compile_definitions(bitcoin_node PRIVATE NUMONETA_REPLAY_SMOKE=1)
+    target_compile_definitions(numoneta_replay_candidate PRIVATE NUMONETA_REPLAY_SMOKE=1)
+    if(NUMONETA_REPLAY_ARCHIVE)
+      target_compile_definitions(bitcoin_node PRIVATE NUMONETA_REPLAY_ARCHIVE=1)
+      target_compile_definitions(numoneta_replay_candidate PRIVATE NUMONETA_REPLAY_ARCHIVE=1)
+    endif()
+  endif()
+endif()

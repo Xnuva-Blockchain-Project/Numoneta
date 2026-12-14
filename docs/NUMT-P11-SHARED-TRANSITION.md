@@ -1,0 +1,5 @@
+# NUMT-P11 — Fixed boundary and common PoW selector
+
+Central transition contract passed Actions 47144865517 at bff377842c9765b12dd15da9230001726f92c9de. Numoneta adopts that exact pin and uses its configurable legacy algorithm selector in the native contextual proof and historical boundary paths. Historical SHA256d through 175168; planned RandomX from 175169. The existing replay build deliberately rejects every revival block. No change to historical difficulty, subsidy, chain identity, seed computation or startup controls. Existing native contract receives targeted boundary cases. The 2048 epoch argument in the adapter is inherited from the donor and is only used as a valid selector parameter; it does not establish the future seed schedule. Forward RandomX proof execution, first target, seed tracking and issuance remain to be integrated. T620 release authority remains mandatory.
+
+P08 adapter qualification 47141772848 is recorded without rerunning unchanged standalone contracts. P11 performs one configure, targeted native compile and the existing in-memory contract. No historical archive replay or operational service changes.

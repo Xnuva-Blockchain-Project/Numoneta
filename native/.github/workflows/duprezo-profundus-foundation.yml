@@ -1,0 +1,35 @@
+name: Duprezo Profundus foundation preflight
+on:
+  push:
+    branches: [development/duprezo-profundus]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify initial consensus boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=10ec804f4be0c0925e1c6c36d33b463c1539c105
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --exit-code "$base" HEAD -- src/kernel/chainparams.cpp src/consensus/amount.h src/validation.cpp
+          test "$(git hash-object src/kernel/chainparams.cpp)" = 70d83f48608a6b20ee72d235e5e762294dc30d4d
+          test "$(git hash-object src/consensus/amount.h)" = 3d3568644d4bda9e6afddc726aded640531c387e
+          test "$(git hash-object src/validation.cpp)" = ea7fb5c485bcfea3f7072b3118ca41de37c384fd
+          echo 'P01 guard: any future changes to these paths require independent review and a revised gate.'
+      - name: Run existing qualification evidence unit tests
+        run: python3 -B -m unittest discover -v -s contrib/duprezo -p test_qualification_evidence.py
+      - name: Verify clean source tree
+        run: |
+          test -z "$(git status --porcelain --untracked-files=all)"
+          echo 'Foundation preflight only; native compilation and runtime qualification remain open.'

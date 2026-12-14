@@ -1,0 +1,85 @@
+name: Duprezo Profundus module qualification
+on:
+  push:
+    branches: [development/duprezo-profundus]
+    paths:
+      - .github/workflows/duprezo-profundus-localisation.yml
+      - ProfundusModulePins.json
+      - .github/workflows/duprezo-profundus-modules.yml
+      - src/test/CMakeLists.txt
+      - src/test/xnuva_shared_randomx_tests.cpp
+      - src/xnuva/shared_randomx_adapter.h
+      - contrib/duprezo/qualify_source.py
+      - contrib/duprezo/verify_randomx_vendor.py
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  vendor-and-light-engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate manifest and fetch immutable RandomX references
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import json, pathlib, re
+          p=json.loads(pathlib.Path("ProfundusModulePins.json").read_text())
+          modules={m["id"]:m for m in p["modules"]}
+          assert len(modules)==len(p["modules"])==13
+          for m in modules.values():
+              assert re.fullmatch(r"[0-9a-f]{40}",m["revision"])
+              assert re.fullmatch(r"Xnuva-Blockchain-Project/[A-Za-z0-9-]+",m["repository"])
+          rx=modules["RANDOMX"]["revision"]
+          assert "duprezo_shared_header(RANDOMX Xnuva-RandomX-Engine xnuva_randomx/engine.h)" in pathlib.Path("CMakeLists.txt").read_text()
+          assert "pins[\"RANDOMX\"]" in pathlib.Path("contrib/duprezo/qualify_source.py").read_text()
+          for v in p["vendor"].values():
+              assert re.fullmatch(r"[0-9a-f]{40}",v)
+              assert v in pathlib.Path("contrib/duprezo/verify_randomx_vendor.py").read_text()
+          assert modules["LOCALISATION"]["revision"]=="e78d15a0db30585363ff8e4363e07c20d72c1c45"
+          PY
+          fetch_exact() {
+            local repo="$1" sha="$2" destination="$3"
+            git init -q "$destination"
+            git -C "$destination" remote add origin "https://github.com/$repo.git"
+            git -C "$destination" fetch --no-tags --depth=1 origin "$sha"
+            git -C "$destination" checkout --detach FETCH_HEAD
+            test "$(git -C "$destination" rev-parse HEAD)" = "$sha"
+            test -z "$(git -C "$destination" status --porcelain --untracked-files=all)"
+          }
+          rx_pin=$(python3 -B -c 'import json; print(next(m["revision"] for m in json.load(open("ProfundusModulePins.json"))["modules"] if m["id"]=="RANDOMX"))')
+          xnuva_pin=$(python3 -B -c 'import json; print(json.load(open("ProfundusModulePins.json"))["vendor"]["xnuva_revision"])')
+          upstream_pin=$(python3 -B -c 'import json; print(json.load(open("ProfundusModulePins.json"))["vendor"]["upstream_revision"])')
+          fetch_exact Xnuva-Blockchain-Project/Xnuva-RandomX-Engine "$rx_pin" "$RUNNER_TEMP/shared-rx"
+          fetch_exact Xnuva-Blockchain-Project/Xnuva "$xnuva_pin" "$RUNNER_TEMP/vendor-xnuva"
+          fetch_exact tevador/RandomX "$upstream_pin" "$RUNNER_TEMP/vendor-upstream"
+      - name: Audit complete vendor Git trees
+        run: |
+          set -euo pipefail
+          git diff --exit-code a055ca1d9d128aaa6809e470514a181354b6c848 HEAD -- src/randomx
+          python3 -B contrib/duprezo/verify_randomx_vendor.py "$GITHUB_WORKSPACE" "$RUNNER_TEMP/vendor-xnuva" "$RUNNER_TEMP/vendor-upstream"
+      - name: Build exact shared engine using Duprezo vendor
+        run: |
+          cmake -S "$RUNNER_TEMP/shared-rx" -B "$RUNNER_TEMP/rx-build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DRANDOMX_FOUNDATION_SOURCE_DIR="$GITHUB_WORKSPACE/src/randomx"
+          cmake --build "$RUNNER_TEMP/rx-build" --parallel 2 --target randomx-foundation-tests randomx-light-worker-equivalence
+      - name: Execute light-worker and reference-vector tests
+        run: |
+          ctest --test-dir "$RUNNER_TEMP/rx-build" --output-on-failure --no-tests=error -R '^(randomx-foundation-v2-vectors|randomx-v2-light-worker-equivalence)$' --output-junit "$RUNNER_TEMP/rx-light.xml"
+          python3 -B - <<'PY'
+          import os, pathlib, xml.etree.ElementTree as ET
+          root=ET.parse(pathlib.Path(os.environ["RUNNER_TEMP"])/"rx-light.xml")
+          cases=list(root.iter("testcase"))
+          assert len(cases)==2
+          assert {c.attrib["name"] for c in cases}=={"randomx-foundation-v2-vectors","randomx-v2-light-worker-equivalence"}
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          PY
+          test -z "$(git status --porcelain --untracked-files=all)"
+          test -z "$(git -C "$RUNNER_TEMP/shared-rx" status --porcelain --untracked-files=all)"
+          echo 'Shared light-engine gate only; full-memory, native integration and historical replay remain open.'

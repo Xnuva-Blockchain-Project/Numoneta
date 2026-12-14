@@ -1,0 +1,37 @@
+name: Numoneta consolidated replay delta
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-consolidated-replay.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Build combined historical replay candidate
+        run: |
+          bash -n profundus/run_historical_replay.sh
+          cmake -S native -B /tmp/numt-consolidated -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_REPLAY_LINK_ONLY=ON \
+            -DNUMONETA_REPLAY_SMOKE=ON -DNUMONETA_REPLAY_ARCHIVE=ON \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_WALLET=OFF \
+            -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          cmake --build /tmp/numt-consolidated --target numoneta_replay_candidate -j2
+          for flag in ENABLE_WALLET BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_TESTS NUMONETA_QUANTUM_LAB; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-consolidated/CMakeCache.txt
+          done
+      - name: Verify startup interlock and existing genesis reconciliation
+        run: |
+          BIN=/tmp/numt-consolidated/bin/numoneta_replay_candidate
+          if "$BIN" -datadir=/tmp/forbidden-numt; then exit 1; fi
+          sudo unshare --net -- runuser -u "$(id -un)" -- "$BIN" --smoke-genesis > /tmp/numt-smoke.log 2>&1
+          cat /tmp/numt-smoke.log
+          grep -F 'NUMT_REPLAY_SMOKE_RESULT=PASS' /tmp/numt-smoke.log

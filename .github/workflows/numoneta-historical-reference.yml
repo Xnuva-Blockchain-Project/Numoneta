@@ -1,0 +1,19 @@
+name: Numoneta historical reference
+on:
+  push:
+    branches: [development/numoneta-profundus]
+    paths:
+      - 'profundus/historical/**'
+      - '.github/workflows/numoneta-historical-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S profundus/historical -B /tmp/numt-historical -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build /tmp/numt-historical --parallel 2
+      - run: ctest --test-dir /tmp/numt-historical --output-on-failure --no-tests=error

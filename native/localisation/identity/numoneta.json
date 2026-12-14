@@ -1,0 +1,21 @@
+{
+    "schema_version": 1,
+    "project_id": "numoneta",
+    "project_name": "Numoneta",
+    "application_name": "Numoneta Core",
+    "organisation": "XNUVA Blockchain Project",
+    "ticker": "NUMT",
+    "base_unit_singular": "Princep",
+    "base_unit_plural": "Princeps",
+    "executables": {
+        "launcher": "numoneta",
+        "daemon": "numonetad",
+        "cli": "numoneta-cli",
+        "gui": "numoneta-qt",
+        "wallet": "numoneta-wallet",
+        "transaction": "numoneta-tx",
+        "utility": "numoneta-util"
+    },
+    "payment_uri_label": "numoneta:",
+    "fallback_language": "en"
+}

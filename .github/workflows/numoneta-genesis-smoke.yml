@@ -1,0 +1,50 @@
+name: Numoneta genesis-only replay smoke
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-genesis-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  genesis-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev libevent-dev libsqlite3-dev pkg-config
+      - name: Build dedicated smoke candidate
+        run: |
+          cmake -S native -B /tmp/numt-smoke-build -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_REPLAY_LINK_ONLY=ON \
+            -DNUMONETA_REPLAY_SMOKE=ON -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_WALLET=OFF -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          for flag in ENABLE_WALLET BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_BITCOIN_BIN BUILD_TESTS BUILD_UTIL_CHAINSTATE BUILD_KERNEL_LIB BUILD_WALLET_TOOL; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-smoke-build/CMakeCache.txt
+          done
+          cmake --build /tmp/numt-smoke-build --target numoneta_replay_candidate -j2
+      - name: Verify fail-closed startup
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=/tmp/numt-smoke-build/bin/numoneta_replay_candidate
+          test -x "$binary"
+          scratch="$(mktemp -d)"
+          if "$binary" "-datadir=$scratch" > /tmp/numt-smoke-denied.log 2>&1; then exit 1; fi
+          grep -F 'NUMT_SMOKE_DENIED' /tmp/numt-smoke-denied.log
+          test -z "$(find "$scratch" -mindepth 1 -print -quit)"
+          if "$binary" --smoke-genesis > /tmp/numt-smoke-network-denied.log 2>&1; then exit 1; fi
+          grep -F 'NUMT_SMOKE_DENIED: network interfaces not isolated' /tmp/numt-smoke-network-denied.log
+      - name: Execute isolated genesis startup and shutdown
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=/tmp/numt-smoke-build/bin/numoneta_replay_candidate
+          timeout 180 sudo unshare --net -- runuser -u "$(id -un)" -- "$binary" --smoke-genesis 2>&1 | tee /tmp/numt-genesis-smoke.log
+          grep -F 'NUMT_REPLAY_SMOKE_RESULT=PASS' /tmp/numt-genesis-smoke.log
+          grep -F 'NUMT_REPLAY height=0' /tmp/numt-genesis-smoke.log
+          grep -F 'Stopping after block import' /tmp/numt-genesis-smoke.log
+          echo 'PASS: isolated genesis runtime; no full historical replay'

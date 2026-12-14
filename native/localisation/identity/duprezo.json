@@ -1,0 +1,21 @@
+{
+    "schema_version": 1,
+    "project_id": "duprezo",
+    "project_name": "Duprezo",
+    "application_name": "Duprezo Core",
+    "organisation": "XNUVA Blockchain Project",
+    "ticker": "DPZE",
+    "base_unit_singular": "Princeps",
+    "base_unit_plural": "Principes",
+    "executables": {
+        "launcher": "duprezo",
+        "daemon": "duprezod",
+        "cli": "duprezo-cli",
+        "gui": "duprezo-qt",
+        "wallet": "duprezo-wallet",
+        "transaction": "duprezo-tx",
+        "utility": "duprezo-util"
+    },
+    "payment_uri_label": "duprezo:",
+    "fallback_language": "en"
+}

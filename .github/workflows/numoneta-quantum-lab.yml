@@ -1,0 +1,35 @@
+name: Numoneta Quantum Shield laboratory
+on:
+  push:
+    branches: [development/numoneta-profundus-native-import]
+    paths:
+      - '.github/workflows/numoneta-quantum-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quantum:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - name: Install laboratory toolchain
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git g++ cmake ninja-build pkg-config libboost-dev libevent-dev libsqlite3-dev libssl-dev openssl python3
+          openssl version
+      - uses: actions/checkout@v4
+      - name: Build isolated native quantum contract
+        run: |
+          cmake -S native -B /tmp/numt-quantum -G Ninja \
+            -DNUMONETA_COMPILE_ONLY=ON -DNUMONETA_QUANTUM_LAB=ON \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_WALLET=OFF \
+            -DWITH_EMBEDDED_ASMAP=OFF -DWITH_CCACHE=OFF
+          cmake --build /tmp/numt-quantum --target numoneta_quantum_contract -j2
+          for flag in ENABLE_WALLET BUILD_DAEMON BUILD_GUI BUILD_CLI BUILD_TESTS; do
+            grep -Ex "$flag:(BOOL|INTERNAL)=OFF" /tmp/numt-quantum/CMakeCache.txt
+          done
+      - name: Execute disposable in-memory fixture as non-root
+        run: |
+          useradd -m quantumlab
+          runuser -u quantumlab -- /tmp/numt-quantum/bin/numoneta_quantum_contract

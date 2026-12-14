@@ -1,0 +1,8 @@
+# NUMT-P05J — Historical replay candidate, link only
+P05I-R1 passed workflow 47131924748 at 1d3d344a52d0132cff49eca681c17dbe3582cb71. Native in-memory historical contracts executed successfully.
+
+P05J adds a dedicated wallet-free, noninstalled replay candidate executable. Compile-only mode remains mandatory; normal executables remain disabled. The candidate exits before argument parsing or configuration/data access, and the existing AppInitBasicSetup interlock remains. No actual replay is authorised yet. CI builds the target and checks denial in a fresh scratch directory with no external network.
+
+Historical UTXO evidence uses the exact legacy serialization pattern from the published reconstructed AMLCore src/rpc/blockchain.cpp, not the incompatible modern HASH_SERIALIZED format. It flushes the native chainstate, reads the UTXO cursor, groups outputs by transaction and output index, and compares height, genesis, tip, chainwork, transaction and output counts, atomic amount and legacy digest. The post-import hook is compiled in but unreachable until separately reviewed runtime isolation. The expected digest is from the existing archival node audit; the new serialization has not yet been exercised on real data.
+
+Next: qualify linking and startup denial; introduce explicit offline replay startup with a newly created private datadir, no inherited config, wallet or RPC, operating-system network isolation, checksum-verified read-only canonical file copy, and positive/negative smoke fixtures before full historical replay. Full transaction validation and UTXO reconciliation remain open. No live services or historical wallets changed.

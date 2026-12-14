@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "scope": "Numoneta native Profundus pinned engineering inventory; no revival activation",
+  "reference": {
+    "repository": "Xnuva-Blockchain-Project/Duprezo",
+    "revision": "7358da42794374684bad291db1dd463d40720d97",
+    "path": "ProfundusModulePins.json"
+  },
+  "core_candidates": [
+    {
+      "repository": "Xnuva-Blockchain-Project/Aurzola",
+      "revision": "3695833ca2507d546994631bd2db9a7ad47024af",
+      "path": "aurzola-core"
+    },
+    {
+      "repository": "Xnuva-Blockchain-Project/Duprezo",
+      "revision": "7358da42794374684bad291db1dd463d40720d97",
+      "path": "."
+    }
+  ],
+  "historical_source": {
+    "repository": "Xnuva-Blockchain-Project/AMLToken-Revival",
+    "revision": "8b821d120b6331cb9ac83c764863e032f567b776",
+    "status": "published and exact commit verified remotely; source chainparams.cpp and pow.cpp accessible; native compatibility pending",
+    "tree": "895a0a87a722781f957788d9ed46f0b203ecb77f",
+    "reference_branch": "reference/numoneta-historical-8b821d1"
+  },
+  "vendor": {
+    "xnuva_revision": "853a3171ece198f60b5125a16dca83d68a8f53c3",
+    "upstream_revision": "aaafe71322df6602c21a5c72937ac284724ae561"
+  },
+  "modules": [
+    {
+      "id": "RANDOMX",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-RandomX-Engine",
+      "revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da",
+      "status": "native-context-qualified",
+      "qualification": "native delta passed 47147186946",
+      "native_status": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated"
+    },
+    {
+      "id": "MINING",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Mining-Module",
+      "revision": "57fbf4ad24149f08f6ff51f7052c195653aabc1f",
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "Numoneta native adapter wired to pinned shared module; mining-enabled build qualification pending; production activation locked"
+    },
+    {
+      "id": "RESILIENCE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Resilience",
+      "revision": "082379b78a55634a85a5eb6d497cd4ed78207a97",
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "Numoneta native adapter wired to pinned shared module; mining-enabled build qualification pending; production activation locked"
+    },
+    {
+      "id": "POW_TRANSITION",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Consensus-Transition",
+      "revision": "bff377842c9765b12dd15da9230001726f92c9de",
+      "status": "central-qualified-native-adapter-candidate",
+      "qualification": "central-contract-passed-47144865517",
+      "native_status": "native fixed boundary selection qualified 47145520771; revival locked"
+    },
+    {
+      "id": "SEED_TRACKER",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Contextual-Seed-Tracker",
+      "revision": "354fa5a52b104c15d285661640e40156843299df",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "not adopted: activation-relative seed schedule differs from inherited lagged schedule"
+    },
+    {
+      "id": "RETARGET",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Difficulty-Retarget-Arithmetic",
+      "revision": "ff8eb84d0fd20b530e46a3ba3daa6b3e355231de",
+      "status": "forward-candidate-qualified",
+      "qualification": "native delta passed 47148775504",
+      "native_status": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected"
+    },
+    {
+      "id": "TARGET_WORK",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-PoW-Target-Chainwork",
+      "revision": "c3b95fd4b83ca7753548ba9e4d702ae5d28c3cf2",
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
+    },
+    {
+      "id": "AMOUNT",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Atomic-Amount-Arithmetic",
+      "revision": "9383bc0d15608cb4a787a8034db15928ae5be907",
+      "status": "native-adapter-qualified",
+      "qualification": "native deltas passed 47141772848 and 47154602392",
+      "native_status": "Native range and checked transaction/replay amount arithmetic"
+    },
+    {
+      "id": "FEE_RATIO",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Fee-Ratio-Arithmetic",
+      "revision": "92035486797f1a3a95850db610d45663dc877ee2",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "native FeeFrac arithmetic adapter; delta qualification passed 47141772848"
+    },
+    {
+      "id": "ANCESTRY",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Blockchain-Ancestry",
+      "revision": "29d6f59c9948460068421066cd9802359dd5e3d3",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "inherited pin; see native_integration for confirmed consumer"
+    },
+    {
+      "id": "TX_STRUCTURE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Transaction-Structure",
+      "revision": "ffe41e3f192659cba361d9f80c8d5b73f87d85f8",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "native transaction output and duplicate input adapter; delta qualification passed 47141772848"
+    },
+    {
+      "id": "MERKLE",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Merkle-Commitment",
+      "revision": "1ca06017b4e6773e5cd6be22668e4781c8d82c14",
+      "status": "candidate",
+      "qualification": "standalone-contract",
+      "native_status": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848"
+    },
+    {
+      "id": "QUANTUMSHIELD_REFERENCE",
+      "repository": "Xnuva-Blockchain-Project/Aurzola",
+      "revision": "ce208f007423e7e5b3361796c6b9f96e65bb29df",
+      "status": "laboratory-reference-qualified",
+      "qualification": "native lab passed 47153197073",
+      "native_status": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus"
+    },
+    {
+      "id": "LOCALISATION",
+      "repository": "Xnuva-Blockchain-Project/Localisation",
+      "revision": "225bb8b996af855238304325fd40244de0a6ad5b",
+      "status": "candidate",
+      "qualification": "native-review-required",
+      "native_status": "Numoneta GUI consumes portable branding v3; generated catalogue qualification pending"
+    },
+    {
+      "id": "QUANTUMSHIELD",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-QuantumShield",
+      "revision": "d35783e57c727fc134aa42080a53d6f47d977ff5",
+      "status": "candidate",
+      "qualification": "review-required",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "MIGRATION",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Migration-Module",
+      "revision": "514632afaf20a43df73faac3070d33503556d229",
+      "status": "candidate",
+      "qualification": "foundation-only",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "BINARY_BUILDER",
+      "repository": "Xnuva-Blockchain-Project/Binary-Builder",
+      "revision": "e1db67fc36094f55e3f7941e804761ffd4d6d4a9",
+      "status": "candidate",
+      "qualification": "review-required",
+      "native_status": "inventory only; adoption pending"
+    },
+    {
+      "id": "POS",
+      "repository": "Xnuva-Blockchain-Project/Xnuva-Proof-of-Stake-Engine",
+      "revision": "7349e521f3692ac2b9abad4f5ab13d913dafb8f8",
+      "status": "uminta-reference-engine-candidate",
+      "qualification": "Existing eligibility delta 47152074301; engine pin matches Uminta main CMake and UMT-U05a 08e2e5aaa7c977cdc710a90a67de2904f1f24424; native linkage qualification pending",
+      "native_status": "Shared compiled engine dependency only; selective consensus adapter and activation pending",
+      "policy_revision": "a9908110a2807980ac5326bd1c84efa04b6fe593"
+    },
+    {
+      "id": "HRR",
+      "repository": "Xnuva-Blockchain-Project/Numoneta-Historical-Restitution",
+      "revision": "20c395565b85f3666912bfb8c11d1264c3474647",
+      "status": "accounting-candidate-qualified",
+      "qualification": "central 47151500694, 47151499735; native 47152074301",
+      "native_status": "Accounting and eligibility preview; evidence authentication and issuance inactive"
+    },
+    {
+      "id": "WALLET_GUI",
+      "repository": "Xnuva-Blockchain-Project/Wallet-GUI",
+      "revision": "5323d2774867de898aabbb9e6deafb2122e4903e",
+      "status": "shared-delta-candidate",
+      "qualification": "Optional held balance extension on development/optional-held-balance; shared and consumer build/review pending; released Uminta pin reconciliation pending",
+      "native_status": "Shared presentation, scoped native callbacks and held balance mapping; activation held"
+    }
+  ],
+  "donor_reference": "13e23ecdb14da59d9ec204a69c5561d7a551e941",
+  "randomx_exception": {
+    "denzuve_revision": "908a466710c252cc7f19563018d0924f24658d5c",
+    "reason": "Diverged API: lacks LightMode, ResourceError, worker-indexed light hash and existing parent randomx target reuse. Retain Duprezo compatible pin; reconcile both shared branches before any future upgrade.",
+    "resolution": "Unified shared engine centrally qualified: light worker, full-memory, cancellation and parent target compatibility. Native test-only adoption first.",
+    "unified_revision": "9140db3fa502c01dc7459729b582b2dc69ddb5da"
+  },
+  "native_integration": {
+    "ANCESTRY": "existing native header consumer",
+    "TARGET_WORK": "existing native header consumer",
+    "RANDOMX": "Shared LightHasher validation and mining contexts; forward seed schedule and block acceptance still gated",
+    "MINING": "Native CPU mining option enabled for integration compilation; production activation locked",
+    "RESILIENCE": "Existing pinned readiness policy; native qualification pending",
+    "LOCALISATION": "Numoneta GUI consumes portable branding v3; generated catalogue qualification pending",
+    "QUANTUMSHIELD_REFERENCE": "Pinned Aurzola provider, hybrid verification and key envelope; not production consensus",
+    "AMOUNT": "Native range and checked transaction/replay amount arithmetic",
+    "FEE_RATIO": "native FeeFrac arithmetic adapter; delta qualification passed 47141772848",
+    "TX_STRUCTURE": "native transaction output and duplicate input adapter; delta qualification passed 47141772848",
+    "MERKLE": "native Merkle reduction adapter with unchanged SHA256D64; delta qualification passed 47141772848",
+    "SEED_TRACKER": "not adopted: activation-relative seed schedule differs from inherited lagged schedule",
+    "POW_TRANSITION": "native fixed boundary selection qualified 47145520771; revival locked",
+    "RETARGET": "Explicit-parameter ASERT candidate; legacy interval unchanged; actual target/spacing/half-life not selected",
+    "HRR": "Accounting and eligibility preview; evidence authentication and issuance inactive",
+    "POS": "Shared compiled engine dependency only; selective consensus adapter and activation pending",
+    "WALLET_GUI": "Shared presentation, scoped native callbacks and held balance mapping; activation held"
+  },
+  "pending_shared_upgrades": {}
+}
