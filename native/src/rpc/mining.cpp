@@ -616,11 +616,7 @@ static RPCHelpMan getmininginfo()
     if (BlockAssembler::m_last_block_num_txs) obj.pushKV("currentblocktx", *BlockAssembler::m_last_block_num_txs);
     obj.pushKV("bits", strprintf("%08x", tip.nBits));
     obj.pushKV("difficulty", GetDifficulty(tip));
-    const auto& tip_params=chainman.GetConsensus();
-    const auto& tip_limit=tip_params.numoneta_historical && tip_params.numoneta_forward &&
-        tip.nHeight>=numoneta::RANDOMX_ACTIVATION_HEIGHT ?
-        (numoneta::candidate::DeclaresStake(tip.nVersion)?tip_params.numoneta_stake_limit:tip_params.numoneta_forward_pow_limit):tip_params.powLimit;
-    obj.pushKV("target", GetTarget(tip, tip_limit).GetHex());
+    obj.pushKV("target", GetTarget(tip, GetBlockTargetLimit(tip, chainman.GetConsensus())).GetHex());
     obj.pushKV("networkhashps",    getnetworkhashps().HandleRequest(request));
     obj.pushKV("pooledtx", mempool.size());
     BlockAssembler::Options assembler_options;

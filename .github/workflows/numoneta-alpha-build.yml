@@ -270,6 +270,9 @@ jobs:
               failures=$((failures+1))
             fi
           done
+          if ! build/bin/test_bitcoin --run_test=blockchain_tests/numoneta_rpc_target_reporting --log_level=all --report_level=detailed 2>&1 | tee evidence/numoneta-rpc-target-reporting.log; then
+            failures=$((failures+1))
+          fi
           ninja -C build -t targets all > evidence/ninja-targets.txt
           for source in headerssync p2p_headers_presync; do
             target="$(awk -v suffix="/${source}.cpp.o:" 'index($1, "/fuzz/CMakeFiles/fuzz.dir/") && substr($1,length($1)-length(suffix)+1)==suffix {sub(/:$/,"",$1); print $1}' evidence/ninja-targets.txt)"

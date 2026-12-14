@@ -32,6 +32,8 @@
 #include <node/transaction.h>
 #include <node/utxo_snapshot.h>
 #include <node/warnings.h>
+#include <numoneta/pow_policy.h>
+#include <numoneta/proof_type.h>
 #include <primitives/transaction.h>
 #include <rpc/server.h>
 #include <rpc/server_util.h>
@@ -149,6 +151,16 @@ static const CBlockIndex* ParseHashOrHeight(const UniValue& param, ChainstateMan
 
         return pindex;
     }
+}
+
+uint256 GetBlockTargetLimit(const CBlockIndex& blockindex, const Consensus::Params& params)
+{
+    if (params.numoneta_historical && params.numoneta_forward &&
+        blockindex.nHeight >= numoneta::RANDOMX_ACTIVATION_HEIGHT) {
+        return numoneta::candidate::DeclaresStake(blockindex.nVersion) ?
+            params.numoneta_stake_limit : params.numoneta_forward_pow_limit;
+    }
+    return params.powLimit;
 }
 
 UniValue blockheaderToJSON(const CBlockIndex& tip, const CBlockIndex& blockindex, const uint256 pow_limit)
@@ -663,7 +675,7 @@ static RPCHelpMan getblockheader()
         return strHex;
     }
 
-    return blockheaderToJSON(*tip, *pblockindex, chainman.GetConsensus().powLimit);
+    return blockheaderToJSON(*tip, *pblockindex, GetBlockTargetLimit(*pblockindex, chainman.GetConsensus()));
 },
     };
 }
@@ -874,7 +886,7 @@ static RPCHelpMan getblock()
         tx_verbosity = TxVerbosity::SHOW_DETAILS_AND_PREVOUT;
     }
 
-    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, tx_verbosity, chainman.GetConsensus().powLimit);
+    return blockToJSON(chainman.m_blockman, block, *tip, *pblockindex, tx_verbosity, GetBlockTargetLimit(*pblockindex, chainman.GetConsensus()));
 },
     };
 }
@@ -1414,7 +1426,7 @@ RPCHelpMan getblockchaininfo()
     obj.pushKV("headers", chainman.m_best_header ? chainman.m_best_header->nHeight : -1);
     obj.pushKV("bestblockhash", tip.GetBlockHash().GetHex());
     obj.pushKV("bits", strprintf("%08x", tip.nBits));
-    obj.pushKV("target", GetTarget(tip, chainman.GetConsensus().powLimit).GetHex());
+    obj.pushKV("target", GetTarget(tip, GetBlockTargetLimit(tip, chainman.GetConsensus())).GetHex());
     obj.pushKV("difficulty", GetDifficulty(tip));
     obj.pushKV("time", tip.GetBlockTime());
     obj.pushKV("mediantime", tip.GetMedianTimePast());
@@ -3469,7 +3481,7 @@ return RPCHelpMan{
         data.pushKV("blocks", chain.Height());
         data.pushKV("bestblockhash",         tip->GetBlockHash().GetHex());
         data.pushKV("bits", strprintf("%08x", tip->nBits));
-        data.pushKV("target", GetTarget(*tip, chainman.GetConsensus().powLimit).GetHex());
+        data.pushKV("target", GetTarget(*tip, GetBlockTargetLimit(*tip, chainman.GetConsensus())).GetHex());
         data.pushKV("difficulty", GetDifficulty(*tip));
         data.pushKV("verificationprogress", chainman.GuessVerificationProgress(tip));
         data.pushKV("coins_db_cache_bytes",  cs.m_coinsdb_cache_size_bytes);

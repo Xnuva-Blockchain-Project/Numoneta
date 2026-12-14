@@ -3,6 +3,11 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chain.h>
+#include <consensus/params.h>
+#include <numoneta/pow_policy.h>
+#include <numoneta/proof_type.h>
+#include <rpc/util.h>
+#include <univalue.h>
 #include <node/blockstorage.h>
 #include <rpc/blockchain.h>
 #include <sync.h>
@@ -52,6 +57,42 @@ static void TestDifficulty(uint32_t nbits, double expected_difficulty)
 }
 
 BOOST_FIXTURE_TEST_SUITE(blockchain_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(numoneta_rpc_target_reporting)
+{
+    Consensus::Params params{};
+    params.numoneta_historical = true;
+    params.numoneta_forward = true;
+    params.powLimit = uint256{"00000000ffff0000000000000000000000000000000000000000000000000000"};
+    params.numoneta_forward_pow_limit = uint256{"0007ffff00000000000000000000000000000000000000000000000000000000"};
+    params.numoneta_stake_limit = uint256{"0000000174b70000000000000000000000000000000000000000000000000000"};
+    CBlockIndex index{};
+    const uint256 hash{"44357fbb92160f97a1afb4dae97b4085f2e6e4a64d7a83917ec1310d0e97e2c8"};
+    index.phashBlock = &hash;
+    index.nHeight = numoneta::RANDOMX_ACTIVATION_HEIGHT - 1;
+    index.nVersion = 0x20000000;
+    index.nBits = 0x1d00ffff;
+    BOOST_CHECK(GetBlockTargetLimit(index, params) == params.powLimit);
+    BOOST_CHECK_EQUAL(blockheaderToJSON(index, index, GetBlockTargetLimit(index, params)).find_value("target").get_str(), params.powLimit.GetHex());
+
+    ++index.nHeight;
+    index.nBits = 0x1f07ffff;
+    BOOST_CHECK(GetBlockTargetLimit(index, params) == params.numoneta_forward_pow_limit);
+    BOOST_CHECK_EQUAL(GetTarget(index, GetBlockTargetLimit(index, params)).GetHex(), params.numoneta_forward_pow_limit.GetHex());
+    BOOST_CHECK_EQUAL(blockheaderToJSON(index, index, GetBlockTargetLimit(index, params)).find_value("target").get_str(), params.numoneta_forward_pow_limit.GetHex());
+
+    ++index.nHeight;
+    index.nVersion |= numoneta::candidate::STAKE_VERSION_BIT;
+    index.nBits = 0x1d0174b7;
+    BOOST_CHECK(GetBlockTargetLimit(index, params) == params.numoneta_stake_limit);
+    BOOST_CHECK_EQUAL(blockheaderToJSON(index, index, GetBlockTargetLimit(index, params)).find_value("target").get_str(), params.numoneta_stake_limit.GetHex());
+
+    params.numoneta_forward = false;
+    BOOST_CHECK(GetBlockTargetLimit(index, params) == params.powLimit);
+    params.numoneta_forward = true;
+    params.numoneta_historical = false;
+    BOOST_CHECK(GetBlockTargetLimit(index, params) == params.powLimit);
+}
 
 BOOST_AUTO_TEST_CASE(get_difficulty_for_very_low_target)
 {
