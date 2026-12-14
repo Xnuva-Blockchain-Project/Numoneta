@@ -14,6 +14,7 @@
 #include <numoneta/hybrid_difficulty.h>
 #include <numoneta/stake_auth.h>
 #include <consensus/merkle.h>
+#include <util/signalinterrupt.h>
 #include <util/time.h>
 #include <txmempool.h>
 #include <script/interpreter.h>
