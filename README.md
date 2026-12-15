@@ -1,4 +1,7 @@
 > [!IMPORTANT]
+> **Current software:** Use the [Christmas Alpha v0.1.0-alpha](https://github.com/Xnuva-Blockchain-Project/Numoneta/releases/tag/v0.1.0-alpha) for downloads and the [main branch](https://github.com/Xnuva-Blockchain-Project/Numoneta/tree/main) for maintained source. Earlier release tags and superseded development branches are historical engineering checkpoints only, not supported versions for new installation or mining.
+
+> [!IMPORTANT]
 > **XNUVA Blockchain Project — Resumption of Currency Modernisation (8 December 2026)**
 >
 > Following the successful establishment of the [Uminta](https://github.com/Xnuva-Blockchain-Project/Uminta) mainnet and significant advances in the Profundus engineering architecture, the XNUVA Blockchain Project has decided to resume the independent modernisation programmes of its six existing cryptocurrencies: Aurzola, Denzuve, Duprezo, Asveru, Sestovi and Numoneta. This decision supersedes the development freeze announced on 6 December 2026.
