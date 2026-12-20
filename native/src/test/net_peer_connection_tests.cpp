@@ -10,6 +10,7 @@
 #include <netbase.h>
 #include <netgroup.h>
 #include <node/connection_types.h>
+#include <node/peer_qualification_slots.h>
 #include <node/protocol_version.h>
 #include <protocol.h>
 #include <random.h>
@@ -33,6 +34,22 @@ struct LogIPsTestingSetup : public TestingSetup {
     LogIPsTestingSetup()
         : TestingSetup{ChainType::MAIN, {.extra_args = {"-logips"}}} {}
 };
+
+BOOST_AUTO_TEST_SUITE(peer_qualification_policy_tests)
+
+BOOST_AUTO_TEST_CASE(isolated_peer_qualification_slots)
+{
+    using node::QualificationInboundSlots;
+    BOOST_CHECK(!QualificationInboundSlots(false, false, 8, 2));
+    BOOST_CHECK(!QualificationInboundSlots(false, true, 8, 2));
+    BOOST_CHECK(!QualificationInboundSlots(true, true, 8, 2));
+    BOOST_CHECK_EQUAL(QualificationInboundSlots(true, false, 8, 2).value_or(-1), 6);
+    BOOST_CHECK_EQUAL(QualificationInboundSlots(true, false, 8, 0).value_or(-1), 8);
+    BOOST_CHECK_EQUAL(QualificationInboundSlots(true, false, 8, 8).value_or(-1), 0);
+    BOOST_CHECK_EQUAL(QualificationInboundSlots(true, false, 8, 9).value_or(-1), 0);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_FIXTURE_TEST_SUITE(net_peer_connection_tests, LogIPsTestingSetup)
 
